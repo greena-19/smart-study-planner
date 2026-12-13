@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+
+import 'services/auth_service.dart';
 
 import 'firebase_options.dart';
 
@@ -213,7 +216,7 @@ class _LoginPageState extends State<LoginPage> {
                   onPressed: () {
                     Navigator.push(
                       context,
-                      MaterialPageRoute(builder: (_) => SignupPage()),
+                      MaterialPageRoute(builder: (_) => const SignupPage()),
                     );
                   },
                   child: const Text('Create an account'),
@@ -233,12 +236,66 @@ class _LoginPageState extends State<LoginPage> {
   }
 }
 
-class SignupPage extends StatelessWidget {
-  SignupPage({super.key});
+class SignupPage extends StatefulWidget {
+  const SignupPage({super.key});
 
+  @override
+  State<SignupPage> createState() => _SignupPageState();
+}
+
+class _SignupPageState extends State<SignupPage> {
   final name = TextEditingController();
   final email = TextEditingController();
   final password = TextEditingController();
+  final auth = AuthService();
+  bool loading = false;
+
+  Future<void> register() async {
+    if (loading) return;
+    if (name.text.trim().isEmpty ||
+        !email.text.contains('@') ||
+        password.text.length < 6) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please complete all fields correctly.')),
+      );
+      return;
+    }
+    setState(() => loading = true);
+    try {
+      await auth.signUp(
+        name: name.text,
+        email: email.text,
+        password: password.text,
+      );
+      await auth.signOut();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Account created successfully. Please sign in.'),
+        ),
+      );
+      Navigator.pop(context);
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(AuthService.errorMessage(e))));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Registration failed. Please try again.')),
+      );
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    name.dispose();
+    email.dispose();
+    password.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -257,6 +314,7 @@ class SignupPage extends StatelessWidget {
           const SizedBox(height: 14),
           TextField(
             controller: email,
+            keyboardType: TextInputType.emailAddress,
             decoration: const InputDecoration(
               labelText: 'Email',
               border: OutlineInputBorder(),
@@ -273,29 +331,14 @@ class SignupPage extends StatelessWidget {
           ),
           const SizedBox(height: 22),
           FilledButton(
-            onPressed: () {
-              if (name.text.trim().isEmpty ||
-                  !email.text.contains('@') ||
-                  password.text.length < 6) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Please complete all fields correctly.'),
-                  ),
-                );
-                return;
-              }
-
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text(
-                    'Demo account form completed. Connect Firebase to create accounts.',
-                  ),
-                ),
-              );
-
-              Navigator.pop(context);
-            },
-            child: const Text('Create Account'),
+            onPressed: loading ? null : register,
+            child: loading
+                ? const SizedBox(
+                    height: 22,
+                    width: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('Create Account'),
           ),
         ],
       ),
