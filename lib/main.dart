@@ -8,6 +8,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'services/auth_service.dart';
+import 'services/user_service.dart';
 
 import 'package:google_sign_in/google_sign_in.dart';
 
@@ -1313,6 +1314,79 @@ class _ProfilePageState extends State<ProfilePage> {
   bool notifications = true;
   bool reminders = true;
   bool signingOut = false;
+  bool loadingPreferences = true;
+  bool savingPreferences = false;
+  bool preferencesReady = false;
+  int dailyStudyMinutes = 180;
+  final userService = UserService();
+
+  @override
+  void initState() {
+    super.initState();
+    loadPreferences();
+  }
+
+  Future<void> loadPreferences() async {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) return;
+      final snapshot = await userService.userRef(user.uid).get();
+      final data = snapshot.data();
+      if (!mounted) return;
+      if (data == null) throw StateError('User profile not found');
+      final preferences = data['preferences'] as Map<String, dynamic>? ?? {};
+      setState(() {
+        notifications = data['notificationEnabled'] as bool? ?? true;
+        reminders = preferences['studyReminders'] as bool? ?? true;
+        dailyStudyMinutes = preferences['dailyStudyMinutes'] as int? ?? 180;
+        preferencesReady = true;
+      });
+    } catch (e) {
+      debugPrint('Profile loading error: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Unable to load preferences.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => loadingPreferences = false);
+    }
+  }
+
+  Future<void> savePreferences({
+    bool? notificationValue,
+    bool? reminderValue,
+  }) async {
+    if (savingPreferences || loadingPreferences || !preferencesReady) return;
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    final nextNotifications = notificationValue ?? notifications;
+    final nextReminders = reminderValue ?? reminders;
+    setState(() => savingPreferences = true);
+    try {
+      await userService.updatePreferences(
+        uid: user.uid,
+        notifications: nextNotifications,
+        reminders: nextReminders,
+        dailyStudyMinutes: dailyStudyMinutes,
+      );
+      if (!mounted) return;
+      setState(() {
+        notifications = nextNotifications;
+        reminders = nextReminders;
+      });
+      debugPrint('Firestore: Preferences saved successfully');
+    } catch (e) {
+      debugPrint('Preferences error: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Unable to save preferences.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => savingPreferences = false);
+    }
+  }
 
   Future<void> logout() async {
     if (signingOut) return;
@@ -1355,23 +1429,35 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
         ),
         const SizedBox(height: 20),
+        if (loadingPreferences || savingPreferences)
+          const LinearProgressIndicator(),
+        if (!loadingPreferences && !preferencesReady)
+          TextButton(
+            onPressed: () {
+              setState(() => loadingPreferences = true);
+              loadPreferences();
+            },
+            child: const Text('Retry loading preferences'),
+          ),
         SwitchListTile(
           title: const Text('Notifications'),
           subtitle: const Text('Receive study planner notifications'),
           value: notifications,
           activeThumbColor: purple,
-          onChanged: (v) {
-            setState(() => notifications = v);
-          },
+          onChanged:
+              loadingPreferences || savingPreferences || !preferencesReady
+              ? null
+              : (v) => savePreferences(notificationValue: v),
         ),
         SwitchListTile(
           title: const Text('Study reminders'),
           subtitle: const Text('Remind me about upcoming tasks'),
           value: reminders,
           activeThumbColor: purple,
-          onChanged: (v) {
-            setState(() => reminders = v);
-          },
+          onChanged:
+              loadingPreferences || savingPreferences || !preferencesReady
+              ? null
+              : (v) => savePreferences(reminderValue: v),
         ),
         ListTile(
           leading: const Icon(Icons.logout, color: purple),
@@ -1390,8 +1476,7 @@ class _ProfilePageState extends State<ProfilePage> {
           padding: EdgeInsets.all(18),
           child: Text(
             'Privacy note: recommendations use task details such as '
-            'deadlines, importance and estimated effort. These settings '
-            'are demo-only until backend integration.',
+            'deadlines, importance and estimated effort.',
             style: TextStyle(color: Colors.black54, fontSize: 12),
           ),
         ),
