@@ -19,6 +19,19 @@ class StudyPlanRepository {
         .map((snapshot) => snapshot.docs.map(StudyPlan.fromFirestore).toList());
   }
 
+  // Composite index: method + generatedAt.
+  Stream<List<StudyPlan>> watchPlansByMethod(String uid, String method) {
+    if (!['baseline', 'adaptive'].contains(method)) {
+      throw ArgumentError('Invalid scheduling method.');
+    }
+
+    return _plans(uid)
+        .where('method', isEqualTo: method)
+        .orderBy('generatedAt', descending: true)
+        .snapshots()
+        .map((snapshot) => snapshot.docs.map(StudyPlan.fromFirestore).toList());
+  }
+
   Future<List<StudyPlan>> getPlans(String uid) async {
     final snapshot = await _plans(uid)
         .orderBy('generatedAt', descending: true)

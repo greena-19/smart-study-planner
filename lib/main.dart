@@ -1009,10 +1009,32 @@ class DashboardPage extends StatelessWidget {
   }
 }
 
-class TasksPage extends StatelessWidget {
+class TasksPage extends StatefulWidget {
   final PlannerData data;
 
   const TasksPage({super.key, required this.data});
+
+  @override
+  State<TasksPage> createState() => _TasksPageState();
+}
+
+class _TasksPageState extends State<TasksPage> {
+  PlannerData get data => widget.data;
+  String filter = 'all';
+  Stream<List<StudyTaskRecord>>? filtered;
+
+  void selectFilter(String value) {
+    final uid = data.uid;
+    final repo = data._repository;
+    setState(() {
+      filter = value;
+      filtered = uid == null || repo == null || value == 'all'
+          ? null
+          : value.startsWith('course:')
+          ? repo.watchTasksByCourse(uid, value.substring(7))
+          : repo.watchTasksByStatus(uid, value);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1040,60 +1062,58 @@ class TasksPage extends StatelessWidget {
         ),
         if (data.coursesLoading) const LinearProgressIndicator(),
         if (data.courseError != null) Text(data.courseError!),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: DropdownButton<String>(
+            isExpanded: true,
+            value: filter,
+            items: [
+              const DropdownMenuItem(value: 'all', child: Text('All tasks')),
+              const DropdownMenuItem(value: 'pending', child: Text('Pending')),
+              const DropdownMenuItem(
+                value: 'completed',
+                child: Text('Completed'),
+              ),
+              ...data.courses.map(
+                (c) => DropdownMenuItem(
+                  value: 'course:${c.id}',
+                  child: Text('Course: ${c.name}'),
+                ),
+              ),
+            ],
+            onChanged: (v) => selectFilter(v ?? 'all'),
+          ),
+        ),
         Expanded(
-          child: data.tasks.isEmpty
-              ? const Center(child: Text('No tasks yet. Add your first task!'))
-              : ListView.builder(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: data.tasks.length,
-                  itemBuilder: (context, i) {
-                    final t = data.tasks[i];
-
-                    return Card(
-                      child: CheckboxListTile(
-                        value: t.done,
-                        onChanged: (_) => data.toggle(t),
-                        controlAffinity: ListTileControlAffinity.leading,
-                        title: Text(
-                          t.title,
-                          style: TextStyle(
-                            decoration: t.done
-                                ? TextDecoration.lineThrough
-                                : null,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        subtitle: Text(
-                          '${data.courseName(t.course)} • ${dueLabel(t.due)}\n'
-                          '${t.minutes} min • ${t.difficulty} • '
-                          'Importance ${t.importance}/3',
-                        ),
-                        isThreeLine: true,
-                        secondary: PopupMenuButton<String>(
-                          onSelected: (v) {
-                            if (v == 'delete') {
-                              data.remove(t);
-                            }
-                            if (v == 'feedback') {
-                              showFeedbackDialog(context, data, t);
-                            }
-                            if (v == 'edit') {
-                              showTaskDialog(context, data, task: t);
-                            }
-                          },
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(
-                              value: 'feedback',
-                              child: Text('Record Feedback'),
+          child: filtered == null
+              ? taskList(data.tasks)
+              : StreamBuilder<List<StudyTaskRecord>>(
+                  key: ValueKey(filter),
+                  stream: filtered,
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return const Center(
+                        child: Text('Unable to load filtered tasks.'),
+                      );
+                    }
+                    if (!snapshot.hasData) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    return taskList(
+                      snapshot.data!
+                          .map(
+                            (r) => StudyTask(
+                              id: r.id,
+                              title: r.title,
+                              course: r.courseId,
+                              due: r.dueAt,
+                              minutes: r.estimatedMinutes,
+                              difficulty: r.difficulty,
+                              importance: r.importance,
+                              done: r.isCompleted,
                             ),
-                            PopupMenuItem(value: 'edit', child: Text('Edit')),
-                            PopupMenuItem(
-                              value: 'delete',
-                              child: Text('Delete'),
-                            ),
-                          ],
-                        ),
-                      ),
+                          )
+                          .toList(),
                     );
                   },
                 ),
@@ -1101,6 +1121,58 @@ class TasksPage extends StatelessWidget {
       ],
     );
   }
+
+  Widget taskList(List<StudyTask> tasks) => tasks.isEmpty
+      ? const Center(child: Text('No matching tasks.'))
+      : ListView.builder(
+          padding: const EdgeInsets.all(12),
+          itemCount: tasks.length,
+          itemBuilder: (context, i) {
+            final t = tasks[i];
+
+            return Card(
+              child: CheckboxListTile(
+                value: t.done,
+                onChanged: (_) => data.toggle(t),
+                controlAffinity: ListTileControlAffinity.leading,
+                title: Text(
+                  t.title,
+                  style: TextStyle(
+                    decoration: t.done ? TextDecoration.lineThrough : null,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  '${data.courseName(t.course)} • ${dueLabel(t.due)}\n'
+                  '${t.minutes} min • ${t.difficulty} • '
+                  'Importance ${t.importance}/3',
+                ),
+                isThreeLine: true,
+                secondary: PopupMenuButton<String>(
+                  onSelected: (v) {
+                    if (v == 'delete') {
+                      data.remove(t);
+                    }
+                    if (v == 'feedback') {
+                      showFeedbackDialog(context, data, t);
+                    }
+                    if (v == 'edit') {
+                      showTaskDialog(context, data, task: t);
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: 'feedback',
+                      child: Text('Record Feedback'),
+                    ),
+                    PopupMenuItem(value: 'edit', child: Text('Edit')),
+                    PopupMenuItem(value: 'delete', child: Text('Delete')),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
 }
 
 Future<void> showCourseDialog(BuildContext context, PlannerData data) async {
@@ -1517,7 +1589,8 @@ class _SchedulePageState extends State<_SchedulePage> {
   final baseline = StudyScheduler();
   final adaptive = AdaptiveScheduler();
   late final StudyPlanRepository repository = StudyPlanRepository();
-  late final Stream<List<StudyPlan>> history = repository.watchPlans(
+  String historyFilter = 'all';
+  late Stream<List<StudyPlan>> history = repository.watchPlans(
     widget.data.uid!,
   );
 
@@ -1838,7 +1911,42 @@ class _SchedulePageState extends State<_SchedulePage> {
               ),
             ),
             if (widget.data.uid != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: DropdownButton<String>(
+                  isExpanded: true,
+                  value: historyFilter,
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'all',
+                      child: Text('All saved plans'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'baseline',
+                      child: Text('Baseline'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'adaptive',
+                      child: Text('Adaptive'),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value == null) return;
+                    setState(() {
+                      historyFilter = value;
+                      history = value == 'all'
+                          ? repository.watchPlans(widget.data.uid!)
+                          : repository.watchPlansByMethod(
+                              widget.data.uid!,
+                              value,
+                            );
+                    });
+                  },
+                ),
+              ),
+            if (widget.data.uid != null)
               StreamBuilder<List<StudyPlan>>(
+                key: ValueKey(historyFilter),
                 stream: history,
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {

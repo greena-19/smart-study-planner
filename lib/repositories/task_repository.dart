@@ -22,6 +22,37 @@ class TaskRepository {
         );
   }
 
+  // Composite index: status + dueAt.
+  Stream<List<StudyTaskRecord>> watchTasksByStatus(String uid, String status) {
+    if (!['pending', 'completed'].contains(status)) {
+      throw ArgumentError('Invalid task status.');
+    }
+
+    return _tasks(uid)
+        .where('status', isEqualTo: status)
+        .orderBy('dueAt')
+        .snapshots()
+        .map(
+          (snapshot) =>
+              snapshot.docs.map(StudyTaskRecord.fromFirestore).toList(),
+        );
+  }
+
+  // Composite index: courseId + dueAt.
+  Stream<List<StudyTaskRecord>> watchTasksByCourse(
+    String uid,
+    String courseId,
+  ) {
+    return _tasks(uid)
+        .where('courseId', isEqualTo: courseId)
+        .orderBy('dueAt')
+        .snapshots()
+        .map(
+          (snapshot) =>
+              snapshot.docs.map(StudyTaskRecord.fromFirestore).toList(),
+        );
+  }
+
   Future<List<StudyTaskRecord>> getTasks(String uid) async {
     final snapshot = await _tasks(uid).orderBy('dueAt').get();
 
