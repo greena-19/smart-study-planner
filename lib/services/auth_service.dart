@@ -1,15 +1,43 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:flutter/foundation.dart';
+
+import 'user_service.dart';
 
 class AuthService {
   final FirebaseAuth _auth;
-  AuthService({FirebaseAuth? auth}) : _auth = auth ?? FirebaseAuth.instance;
+  final UserService _users;
+
+  AuthService({FirebaseAuth? auth, UserService? users})
+    : _auth = auth ?? FirebaseAuth.instance,
+      _users = users ?? UserService();
+
   static Future<void>? _googleInitialization;
+
   static Future<void> _initializeGoogle() =>
       _googleInitialization ??= GoogleSignIn.instance.initialize();
 
   User? get currentUser => _auth.currentUser;
+
   Stream<User?> get authStateChanges => _auth.authStateChanges();
+
+  Future<void> _syncProfile(User? user) async {
+    if (user == null) {
+      debugPrint('Firestore: No authenticated user');
+      return;
+    }
+
+    debugPrint('Firestore: Creating user profile');
+
+    try {
+      await _users.createOrUpdateProfile(user);
+      debugPrint('Firestore: Profile saved successfully');
+    } catch (e, stackTrace) {
+      debugPrint('Firestore profile error: $e');
+      debugPrintStack(stackTrace: stackTrace);
+      rethrow;
+    }
+  }
 
   Future<UserCredential> signUp({
     required String name,
@@ -20,26 +48,58 @@ class AuthService {
       email: email.trim(),
       password: password,
     );
+
     await credential.user?.updateDisplayName(name.trim());
+    await credential.user?.reload();
+
+    await _syncProfile(_auth.currentUser);
+
     return credential;
   }
 
   Future<UserCredential> signIn({
     required String email,
     required String password,
-  }) =>
-      _auth.signInWithEmailAndPassword(email: email.trim(), password: password);
+  }) async {
+    debugPrint('Auth: Email sign-in started');
+
+    final credential = await _auth.signInWithEmailAndPassword(
+      email: email.trim(),
+      password: password,
+    );
+
+    debugPrint('Auth: Email sign-in successful');
+
+    await _syncProfile(credential.user);
+
+    return credential;
+  }
 
   Future<UserCredential> signInWithGoogle() async {
+    debugPrint('Auth: Google sign-in started');
+
     await _initializeGoogle();
+
     final account = await GoogleSignIn.instance.authenticate();
     final idToken = account.authentication.idToken;
+
     if (idToken == null) {
       throw FirebaseAuthException(code: 'missing-google-token');
     }
-    return _auth.signInWithCredential(
+
+    final credential = await _auth.signInWithCredential(
       GoogleAuthProvider.credential(idToken: idToken),
     );
+
+    debugPrint('Auth: Google sign-in successful');
+
+    await _syncProfile(credential.user);
+
+    return credential;
+  }
+
+  Future<void> syncCurrentProfile() async {
+    await _syncProfile(_auth.currentUser);
   }
 
   Future<void> resetPassword(String email) =>
@@ -56,6 +116,7 @@ class AuthService {
       }
     } finally {
       await _auth.signOut();
+      debugPrint('Auth: User signed out');
     }
   }
 
