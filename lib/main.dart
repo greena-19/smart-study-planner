@@ -1,6 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
 
-void main() => runApp(const SmartStudyPlannerApp());
+import 'firebase_options.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+
+  runApp(const SmartStudyPlannerApp());
+}
 
 const purple = Color(0xFF7561C9);
 const lavender = Color(0xFFF4F1FF);
@@ -75,12 +84,10 @@ class SmartStudyPlannerApp extends StatefulWidget {
   const SmartStudyPlannerApp({super.key});
 
   @override
-  State<SmartStudyPlannerApp> createState() =>
-      _SmartStudyPlannerAppState();
+  State<SmartStudyPlannerApp> createState() => _SmartStudyPlannerAppState();
 }
 
-class _SmartStudyPlannerAppState
-    extends State<SmartStudyPlannerApp> {
+class _SmartStudyPlannerAppState extends State<SmartStudyPlannerApp> {
   final data = PlannerData();
 
   @override
@@ -140,19 +147,12 @@ class _LoginPageState extends State<LoginPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Icon(
-                  Icons.auto_awesome,
-                  color: purple,
-                  size: 64,
-                ),
+                const Icon(Icons.auto_awesome, color: purple, size: 64),
                 const SizedBox(height: 14),
                 const Text(
                   'Smart Study Planner',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 8),
                 const Text(
@@ -183,8 +183,7 @@ class _LoginPageState extends State<LoginPage> {
                 const SizedBox(height: 22),
                 FilledButton(
                   onPressed: () {
-                    if (email.text.trim().isEmpty ||
-                        password.text.length < 6) {
+                    if (email.text.trim().isEmpty || password.text.length < 6) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
                           content: Text(
@@ -214,9 +213,7 @@ class _LoginPageState extends State<LoginPage> {
                   onPressed: () {
                     Navigator.push(
                       context,
-                      MaterialPageRoute(
-                        builder: (_) => SignupPage(),
-                      ),
+                      MaterialPageRoute(builder: (_) => SignupPage()),
                     );
                   },
                   child: const Text('Create an account'),
@@ -225,10 +222,7 @@ class _LoginPageState extends State<LoginPage> {
                 const Text(
                   'Demo interface — authentication will be connected to Firebase.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.black45,
-                  ),
+                  style: TextStyle(fontSize: 12, color: Colors.black45),
                 ),
               ],
             ),
@@ -285,9 +279,7 @@ class SignupPage extends StatelessWidget {
                   password.text.length < 6) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
-                    content: Text(
-                      'Please complete all fields correctly.',
-                    ),
+                    content: Text('Please complete all fields correctly.'),
                   ),
                 );
                 return;
@@ -315,11 +307,7 @@ class AppShell extends StatefulWidget {
   final PlannerData data;
   final String email;
 
-  const AppShell({
-    super.key,
-    required this.data,
-    required this.email,
-  });
+  const AppShell({super.key, required this.data, required this.email});
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -331,10 +319,7 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      DashboardPage(
-        data: widget.data,
-        go: (i) => setState(() => index = i),
-      ),
+      DashboardPage(data: widget.data, go: (i) => setState(() => index = i)),
       TasksPage(data: widget.data),
       PlannerPage(data: widget.data),
       RecommendationsPage(data: widget.data),
@@ -356,10 +341,7 @@ class _AppShellState extends State<AppShell> {
               selectedIcon: Icon(Icons.home),
               label: 'Home',
             ),
-            NavigationDestination(
-              icon: Icon(Icons.checklist),
-              label: 'Tasks',
-            ),
+            NavigationDestination(icon: Icon(Icons.checklist), label: 'Tasks'),
             NavigationDestination(
               icon: Icon(Icons.calendar_month_outlined),
               label: 'Planner',
@@ -393,30 +375,21 @@ class PageTitle extends StatelessWidget {
         children: [
           Text(
             title,
-            style: const TextStyle(
-              fontSize: 27,
-              fontWeight: FontWeight.bold,
-            ),
+            style: const TextStyle(fontSize: 27, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 4),
-          Text(
-            subtitle,
-            style: const TextStyle(color: Colors.black54),
-          ),
+          Text(subtitle, style: const TextStyle(color: Colors.black54)),
         ],
       ),
     );
   }
 }
+
 class DashboardPage extends StatelessWidget {
   final PlannerData data;
   final void Function(int) go;
 
-  const DashboardPage({
-    super.key,
-    required this.data,
-    required this.go,
-  });
+  const DashboardPage({super.key, required this.data, required this.go});
 
   @override
   Widget build(BuildContext context) {
@@ -467,10 +440,7 @@ class DashboardPage extends StatelessWidget {
               children: [
                 const Text(
                   'Your progress',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 12),
                 LinearProgressIndicator(
@@ -500,10 +470,7 @@ class DashboardPage extends StatelessWidget {
           padding: EdgeInsets.fromLTRB(20, 20, 20, 8),
           child: Text(
             'Quick actions',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-            ),
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
         ),
         Padding(
@@ -534,10 +501,7 @@ class DashboardPage extends StatelessWidget {
           padding: EdgeInsets.fromLTRB(20, 20, 20, 8),
           child: Text(
             'Upcoming tasks',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-            ),
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
         ),
         if (pending.isEmpty)
@@ -546,19 +510,19 @@ class DashboardPage extends StatelessWidget {
             child: Text('You are all caught up!'),
           )
         else
-          ...pending.take(4).map(
-            (t) => ListTile(
-              leading: const CircleAvatar(
-                backgroundColor: lavender,
-                child: Icon(Icons.book, color: purple),
+          ...pending
+              .take(4)
+              .map(
+                (t) => ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: lavender,
+                    child: Icon(Icons.book, color: purple),
+                  ),
+                  title: Text(t.title),
+                  subtitle: Text('${t.course} • ${dueLabel(t.due)}'),
+                  trailing: Text('${t.minutes} min'),
+                ),
               ),
-              title: Text(t.title),
-              subtitle: Text(
-                '${t.course} • ${dueLabel(t.due)}',
-              ),
-              trailing: Text('${t.minutes} min'),
-            ),
-          ),
       ],
     );
   }
@@ -567,10 +531,7 @@ class DashboardPage extends StatelessWidget {
     return Expanded(
       child: Card(
         child: Padding(
-          padding: const EdgeInsets.symmetric(
-            vertical: 14,
-            horizontal: 8,
-          ),
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
           child: Column(
             children: [
               Icon(icon, color: purple),
@@ -584,10 +545,7 @@ class DashboardPage extends StatelessWidget {
               ),
               Text(
                 label,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: Colors.black54,
-                ),
+                style: const TextStyle(fontSize: 12, color: Colors.black54),
               ),
             ],
           ),
@@ -596,23 +554,14 @@ class DashboardPage extends StatelessWidget {
     );
   }
 
-  Widget _action(
-    BuildContext c,
-    String text,
-    IconData icon,
-    VoidCallback tap,
-  ) {
+  Widget _action(BuildContext c, String text, IconData icon, VoidCallback tap) {
     return FilledButton.tonal(
       onPressed: tap,
       style: FilledButton.styleFrom(
         padding: const EdgeInsets.symmetric(vertical: 16),
       ),
       child: Column(
-        children: [
-          Icon(icon),
-          const SizedBox(height: 5),
-          Text(text),
-        ],
+        children: [Icon(icon), const SizedBox(height: 5), Text(text)],
       ),
     );
   }
@@ -627,10 +576,7 @@ class TasksPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        const PageTitle(
-          'My Tasks',
-          'Create and track your assignments.',
-        ),
+        const PageTitle('My Tasks', 'Create and track your assignments.'),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: SizedBox(
@@ -644,9 +590,7 @@ class TasksPage extends StatelessWidget {
         ),
         Expanded(
           child: data.tasks.isEmpty
-              ? const Center(
-                  child: Text('No tasks yet. Add your first task!'),
-                )
+              ? const Center(child: Text('No tasks yet. Add your first task!'))
               : ListView.builder(
                   padding: const EdgeInsets.all(12),
                   itemCount: data.tasks.length,
@@ -657,8 +601,7 @@ class TasksPage extends StatelessWidget {
                       child: CheckboxListTile(
                         value: t.done,
                         onChanged: (_) => data.toggle(t),
-                        controlAffinity:
-                            ListTileControlAffinity.leading,
+                        controlAffinity: ListTileControlAffinity.leading,
                         title: Text(
                           t.title,
                           style: TextStyle(
@@ -680,18 +623,11 @@ class TasksPage extends StatelessWidget {
                               data.remove(t);
                             }
                             if (v == 'edit') {
-                              showTaskDialog(
-                                context,
-                                data,
-                                task: t,
-                              );
+                              showTaskDialog(context, data, task: t);
                             }
                           },
                           itemBuilder: (_) => const [
-                            PopupMenuItem(
-                              value: 'edit',
-                              child: Text('Edit'),
-                            ),
+                            PopupMenuItem(value: 'edit', child: Text('Edit')),
                             PopupMenuItem(
                               value: 'delete',
                               child: Text('Delete'),
@@ -715,12 +651,9 @@ Future<void> showTaskDialog(
 }) async {
   final title = TextEditingController(text: task?.title ?? '');
   final course = TextEditingController(text: task?.course ?? '');
-  final minutes = TextEditingController(
-    text: '${task?.minutes ?? 60}',
-  );
+  final minutes = TextEditingController(text: '${task?.minutes ?? 60}');
 
-  DateTime due =
-      task?.due ?? DateTime.now().add(const Duration(days: 1));
+  DateTime due = task?.due ?? DateTime.now().add(const Duration(days: 1));
 
   String difficulty = task?.difficulty ?? 'Medium';
   int importance = task?.importance ?? 2;
@@ -736,15 +669,11 @@ Future<void> showTaskDialog(
             children: [
               TextField(
                 controller: title,
-                decoration: const InputDecoration(
-                  labelText: 'Task title',
-                ),
+                decoration: const InputDecoration(labelText: 'Task title'),
               ),
               TextField(
                 controller: course,
-                decoration: const InputDecoration(
-                  labelText: 'Course',
-                ),
+                decoration: const InputDecoration(labelText: 'Course'),
               ),
               TextField(
                 controller: minutes,
@@ -756,16 +685,9 @@ Future<void> showTaskDialog(
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 initialValue: difficulty,
-                decoration: const InputDecoration(
-                  labelText: 'Difficulty',
-                ),
+                decoration: const InputDecoration(labelText: 'Difficulty'),
                 items: ['Easy', 'Medium', 'Hard']
-                    .map(
-                      (v) => DropdownMenuItem(
-                        value: v,
-                        child: Text(v),
-                      ),
-                    )
+                    .map((v) => DropdownMenuItem(value: v, child: Text(v)))
                     .toList(),
                 onChanged: (v) {
                   setLocal(() => difficulty = v ?? 'Medium');
@@ -773,15 +695,10 @@ Future<void> showTaskDialog(
               ),
               DropdownButtonFormField<int>(
                 initialValue: importance,
-                decoration: const InputDecoration(
-                  labelText: 'Importance',
-                ),
+                decoration: const InputDecoration(labelText: 'Importance'),
                 items: [1, 2, 3]
                     .map(
-                      (v) => DropdownMenuItem(
-                        value: v,
-                        child: Text('$v / 3'),
-                      ),
+                      (v) => DropdownMenuItem(value: v, child: Text('$v / 3')),
                     )
                     .toList(),
                 onChanged: (v) {
@@ -796,9 +713,7 @@ Future<void> showTaskDialog(
                     firstDate: DateTime.now().subtract(
                       const Duration(days: 365),
                     ),
-                    lastDate: DateTime.now().add(
-                      const Duration(days: 730),
-                    ),
+                    lastDate: DateTime.now().add(const Duration(days: 730)),
                   );
 
                   if (d != null) {
@@ -868,6 +783,7 @@ Future<void> showTaskDialog(
   course.dispose();
   minutes.dispose();
 }
+
 class PlannerPage extends StatefulWidget {
   final PlannerData data;
 
@@ -883,9 +799,7 @@ class _PlannerPageState extends State<PlannerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final pending = widget.data.tasks
-        .where((t) => !t.done)
-        .toList()
+    final pending = widget.data.tasks.where((t) => !t.done).toList()
       ..sort((a, b) => a.due.compareTo(b.due));
 
     final chosen = pending.take(available ~/ 30).toList();
@@ -906,10 +820,7 @@ class _PlannerPageState extends State<PlannerPage> {
                 value: available,
                 items: [60, 90, 120, 180, 240, 300]
                     .map(
-                      (v) => DropdownMenuItem(
-                        value: v,
-                        child: Text('$v min'),
-                      ),
+                      (v) => DropdownMenuItem(value: v, child: Text('$v min')),
                     )
                     .toList(),
                 onChanged: (v) {
@@ -923,12 +834,8 @@ class _PlannerPageState extends State<PlannerPage> {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: CalendarDatePicker(
             initialDate: selected,
-            firstDate: DateTime.now().subtract(
-              const Duration(days: 30),
-            ),
-            lastDate: DateTime.now().add(
-              const Duration(days: 90),
-            ),
+            firstDate: DateTime.now().subtract(const Duration(days: 30)),
+            lastDate: DateTime.now().add(const Duration(days: 90)),
             onDateChanged: (d) {
               setState(() => selected = d);
             },
@@ -940,18 +847,13 @@ class _PlannerPageState extends State<PlannerPage> {
             alignment: Alignment.centerLeft,
             child: Text(
               'Suggested study blocks',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 18,
-              ),
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
             ),
           ),
         ),
         Expanded(
           child: chosen.isEmpty
-              ? const Center(
-                  child: Text('No pending tasks to schedule.'),
-                )
+              ? const Center(child: Text('No pending tasks to schedule.'))
               : ListView.builder(
                   itemCount: chosen.length,
                   itemBuilder: (c, i) {
@@ -989,10 +891,7 @@ class _PlannerPageState extends State<PlannerPage> {
           child: Text(
             'Demo schedule for ${selected.month}/${selected.day}. '
             'Blocks are suggestions and can be adjusted.',
-            style: const TextStyle(
-              color: Colors.black54,
-              fontSize: 12,
-            ),
+            style: const TextStyle(color: Colors.black54, fontSize: 12),
           ),
         ),
       ],
@@ -1006,12 +905,10 @@ class RecommendationsPage extends StatefulWidget {
   const RecommendationsPage({super.key, required this.data});
 
   @override
-  State<RecommendationsPage> createState() =>
-      _RecommendationsPageState();
+  State<RecommendationsPage> createState() => _RecommendationsPageState();
 }
 
-class _RecommendationsPageState
-    extends State<RecommendationsPage> {
+class _RecommendationsPageState extends State<RecommendationsPage> {
   int available = 180;
   bool generated = false;
   List<StudyTask> ranked = [];
@@ -1022,18 +919,18 @@ class _RecommendationsPageState
     final urgency = days < 0
         ? 10
         : days == 0
-            ? 9
-            : days == 1
-                ? 8
-                : days <= 3
-                    ? 6
-                    : 3;
+        ? 9
+        : days == 1
+        ? 8
+        : days <= 3
+        ? 6
+        : 3;
 
     final effort = t.difficulty == 'Hard'
         ? 3
         : t.difficulty == 'Medium'
-            ? 2
-            : 1;
+        ? 2
+        : 1;
 
     return urgency + t.importance * 2 + effort;
   }
@@ -1060,9 +957,7 @@ class _RecommendationsPageState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'How much time can you study today?',
-                ),
+                const Text('How much time can you study today?'),
                 DropdownButton<int>(
                   value: available,
                   isExpanded: true,
@@ -1097,10 +992,7 @@ class _RecommendationsPageState
               const Expanded(
                 child: Text(
                   'Recommended priorities',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 ),
               ),
               TextButton(
@@ -1118,53 +1010,49 @@ class _RecommendationsPageState
                   ),
                 )
               : ranked.isEmpty
-                  ? const Center(
-                      child: Text('No pending tasks. Great work!'),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                      ),
-                      itemCount: ranked.length,
-                      itemBuilder: (c, i) {
-                        final t = ranked[i];
-                        final days =
-                            t.due.difference(DateTime.now()).inDays;
+              ? const Center(child: Text('No pending tasks. Great work!'))
+              : ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  itemCount: ranked.length,
+                  itemBuilder: (c, i) {
+                    final t = ranked[i];
+                    final days = t.due.difference(DateTime.now()).inDays;
 
-                        final reason = days < 0
-                            ? 'This task is overdue.'
-                            : days <= 1
-                                ? 'The deadline is approaching.'
-                                : t.importance == 3
-                                    ? 'It has high importance.'
-                                    : 'It is a pending task with time to prepare.';
+                    final reason = days < 0
+                        ? 'This task is overdue.'
+                        : days <= 1
+                        ? 'The deadline is approaching.'
+                        : t.importance == 3
+                        ? 'It has high importance.'
+                        : 'It is a pending task with time to prepare.';
 
-                        final allotted =
-                            t.minutes > available ? available : t.minutes;
+                    final allotted = t.minutes > available
+                        ? available
+                        : t.minutes;
 
-                        return Card(
-                          child: ListTile(
-                            isThreeLine: true,
-                            leading: CircleAvatar(
-                              backgroundColor: lavender,
-                              child: Text('${i + 1}'),
-                            ),
-                            title: Text(t.title),
-                            subtitle: Text(
-                              '$reason\n'
-                              'Suggested focus: $allotted minutes • ${t.course}',
-                            ),
-                            trailing: IconButton(
-                              icon: const Icon(
-                                Icons.check_circle_outline,
-                                color: purple,
-                              ),
-                              onPressed: () => widget.data.toggle(t),
-                            ),
+                    return Card(
+                      child: ListTile(
+                        isThreeLine: true,
+                        leading: CircleAvatar(
+                          backgroundColor: lavender,
+                          child: Text('${i + 1}'),
+                        ),
+                        title: Text(t.title),
+                        subtitle: Text(
+                          '$reason\n'
+                          'Suggested focus: $allotted minutes • ${t.course}',
+                        ),
+                        trailing: IconButton(
+                          icon: const Icon(
+                            Icons.check_circle_outline,
+                            color: purple,
                           ),
-                        );
-                      },
-                    ),
+                          onPressed: () => widget.data.toggle(t),
+                        ),
+                      ),
+                    );
+                  },
+                ),
         ),
         const Padding(
           padding: EdgeInsets.all(14),
@@ -1172,10 +1060,7 @@ class _RecommendationsPageState
             'Demo recommendation engine: ranks tasks using deadline, '
             'importance and difficulty. Greena can replace this with '
             'the project AI service.',
-            style: TextStyle(
-              fontSize: 12,
-              color: Colors.black54,
-            ),
+            style: TextStyle(fontSize: 12, color: Colors.black54),
           ),
         ),
       ],
@@ -1200,28 +1085,18 @@ class _ProfilePageState extends State<ProfilePage> {
   Widget build(BuildContext context) {
     return ListView(
       children: [
-        const PageTitle(
-          'Profile',
-          'Manage your study preferences.',
-        ),
+        const PageTitle('Profile', 'Manage your study preferences.'),
         const SizedBox(height: 10),
         const CircleAvatar(
           radius: 42,
           backgroundColor: lavender,
-          child: Icon(
-            Icons.person,
-            color: purple,
-            size: 46,
-          ),
+          child: Icon(Icons.person, color: purple, size: 46),
         ),
         const SizedBox(height: 10),
         const Center(
           child: Text(
             'Student',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 20,
-            ),
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
           ),
         ),
         Center(
@@ -1233,9 +1108,7 @@ class _ProfilePageState extends State<ProfilePage> {
         const SizedBox(height: 20),
         SwitchListTile(
           title: const Text('Notifications'),
-          subtitle: const Text(
-            'Receive study planner notifications',
-          ),
+          subtitle: const Text('Receive study planner notifications'),
           value: notifications,
           activeThumbColor: purple,
           onChanged: (v) {
@@ -1244,9 +1117,7 @@ class _ProfilePageState extends State<ProfilePage> {
         ),
         SwitchListTile(
           title: const Text('Study reminders'),
-          subtitle: const Text(
-            'Remind me about upcoming tasks',
-          ),
+          subtitle: const Text('Remind me about upcoming tasks'),
           value: reminders,
           activeThumbColor: purple,
           onChanged: (v) {
@@ -1266,10 +1137,7 @@ class _ProfilePageState extends State<ProfilePage> {
             'Privacy note: recommendations use task details such as '
             'deadlines, importance and estimated effort. These settings '
             'are demo-only until backend integration.',
-            style: TextStyle(
-              color: Colors.black54,
-              fontSize: 12,
-            ),
+            style: TextStyle(color: Colors.black54, fontSize: 12),
           ),
         ),
       ],
