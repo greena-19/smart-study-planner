@@ -70,6 +70,29 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function validCourse() {
+      let data = request.resource.data;
+
+      return data.keys().hasAll([
+          'name',
+          'color',
+          'term'
+        ])
+        && data.keys().hasOnly([
+          'name',
+          'color',
+          'term'
+        ])
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 200
+        && data.color is string
+        && data.color.matches('^#[0-9A-Fa-f]{6}$')
+        && data.term is string
+        && data.term.size() > 0
+        && data.term.size() <= 100;
+    }
+
     match /users/{uid} {
 
       allow read: if isOwner(uid);
@@ -85,6 +108,19 @@ service cloud.firestore {
            == resource.data.createdAt;
 
       allow delete: if false;
+
+      match /courses/{courseId} {
+
+        allow read: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && validCourse();
+
+        allow update: if isOwner(uid)
+          && validCourse();
+
+        allow delete: if false;
+      }
 
       match /tasks/{taskId} {
 
