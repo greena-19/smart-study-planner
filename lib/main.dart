@@ -1,3 +1,8 @@
+import 'dart:async';
+
+import 'models/study_task.dart';
+import 'repositories/task_repository.dart';
+
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -28,8 +33,10 @@ class StudyTask {
     required this.difficulty,
     required this.importance,
     this.done = false,
+    this.id = '',
   });
 
+  final String id;
   String title, course, difficulty;
   DateTime due;
   int minutes, importance;
@@ -37,52 +44,101 @@ class StudyTask {
 }
 
 class PlannerData extends ChangeNotifier {
-  final List<StudyTask> tasks = [
-    StudyTask(
-      title: 'Flutter Assignment',
-      course: 'Mobile App Development',
-      due: DateTime.now().add(const Duration(days: 1)),
-      minutes: 90,
-      difficulty: 'Medium',
-      importance: 3,
-    ),
-    StudyTask(
-      title: 'Machine Learning Project',
-      course: 'Machine Learning',
-      due: DateTime.now().add(const Duration(days: 3)),
-      minutes: 120,
-      difficulty: 'Hard',
-      importance: 3,
-    ),
-    StudyTask(
-      title: 'Cybersecurity Revision',
-      course: 'Cybersecurity',
-      due: DateTime.now().add(const Duration(days: 5)),
-      minutes: 60,
-      difficulty: 'Easy',
-      importance: 2,
-    ),
-  ];
-
+  PlannerData({this.uid}) {
+    if (uid != null) {
+      _repository = TaskRepository();
+      loading = true;
+      _subscription = _repository!
+          .watchTasks(uid!)
+          .listen(
+            (records) {
+              tasks
+                ..clear()
+                ..addAll(
+                  records.map(
+                    (r) => StudyTask(
+                      id: r.id,
+                      title: r.title,
+                      course: r.courseId,
+                      due: r.dueAt,
+                      minutes: r.estimatedMinutes,
+                      difficulty: r.difficulty,
+                      importance: r.importance,
+                      done: r.isCompleted,
+                    ),
+                  ),
+                );
+              loading = false;
+              error = null;
+              if (!_disposed) notifyListeners();
+            },
+            onError: (Object e, StackTrace stackTrace) {
+              debugPrint('Firestore task stream error: $e');
+              debugPrintStack(stackTrace: stackTrace);
+              loading = false;
+              error = 'Unable to load tasks. Check your connection and sign in again.';
+              if (!_disposed) notifyListeners();
+            },
+          );
+    }
+  }
+  final String? uid;
+  TaskRepository? _repository;
+  StreamSubscription<List<StudyTaskRecord>>? _subscription;
+  final List<StudyTask> tasks = [];
+  bool loading = false;
+  bool _disposed = false;
+  String? error;
   int get completed => tasks.where((t) => t.done).length;
   int get pending => tasks.where((t) => !t.done).length;
 
-  void add(StudyTask task) {
-    tasks.add(task);
-    notifyListeners();
+  StudyTaskRecord _record(StudyTask t) => StudyTaskRecord(
+    id: t.id,
+    title: t.title,
+    courseId: t.course,
+    dueAt: t.due,
+    estimatedMinutes: t.minutes,
+    difficulty: t.difficulty,
+    importance: t.importance,
+    status: t.done ? 'completed' : 'pending',
+  );
+  Future<void> _write(Future<void> Function() action) async {
+    try {
+      error = null;
+      await action();
+      debugPrint('Firestore: Task operation successful');
+    } on FirebaseException catch (e, stackTrace) {
+      debugPrint('Firestore error code: ${e.code}');
+      debugPrint('Firestore error message: ${e.message}');
+      debugPrintStack(stackTrace: stackTrace);
+      error = 'Firestore error: ${e.code}';
+    } catch (e, stackTrace) {
+      debugPrint('Task operation failed: $e');
+      debugPrintStack(stackTrace: stackTrace);
+      error = 'Unable to save task. Please try again.';
+    } finally {
+      if (!_disposed) notifyListeners();
+    }
   }
 
-  void toggle(StudyTask task) {
-    task.done = !task.done;
-    notifyListeners();
+  Future<void> add(StudyTask task) => _write(() async {
+    await _repository!.addTask(uid!, _record(task));
+  });
+  Future<void> toggle(StudyTask task) => _write(() async {
+    await _repository!.setCompleted(uid!, task.id, !task.done);
+  });
+  Future<void> remove(StudyTask task) => _write(() async {
+    await _repository!.deleteTask(uid!, task.id);
+  });
+  Future<void> update(StudyTask task) => _write(() async {
+    await _repository!.updateTask(uid!, _record(task));
+  });
+  @override
+  void dispose() {
+    _disposed = true;
+    _subscription?.cancel();
+    super.dispose();
   }
-
-  void remove(StudyTask task) {
-    tasks.remove(task);
-    notifyListeners();
-  }
-
-  void update() => notifyListeners();
 }
 
 class SmartStudyPlannerApp extends StatefulWidget {
@@ -155,7 +211,7 @@ class _SignedInSession extends StatefulWidget {
 }
 
 class _SignedInSessionState extends State<_SignedInSession> {
-  final data = PlannerData();
+  late final data = PlannerData(uid: widget.user.uid);
 
   @override
   void dispose() {
@@ -490,7 +546,22 @@ class _AppShellState extends State<AppShell> {
     return AnimatedBuilder(
       animation: widget.data,
       builder: (_, _) => Scaffold(
-        body: SafeArea(child: pages[index]),
+        body: SafeArea(
+          child: Column(
+            children: [
+              if (widget.data.loading) const LinearProgressIndicator(),
+              if (widget.data.error != null)
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(
+                    widget.data.error!,
+                    style: const TextStyle(color: Colors.red),
+                  ),
+                ),
+              Expanded(child: pages[index]),
+            ],
+          ),
+        ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: index,
           onDestinationSelected: (i) {
@@ -899,7 +970,10 @@ Future<void> showTaskDialog(
               if (title.text.trim().isEmpty ||
                   course.text.trim().isEmpty ||
                   m == null ||
-                  m <= 0) {
+                  m <= 0 ||
+                  m > 1440 ||
+                  title.text.trim().length > 200 ||
+                  course.text.trim().length > 200) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text(
@@ -910,25 +984,20 @@ Future<void> showTaskDialog(
                 return;
               }
 
+              final updated = StudyTask(
+                id: task?.id ?? '',
+                title: title.text.trim(),
+                course: course.text.trim(),
+                due: due,
+                minutes: m,
+                difficulty: difficulty,
+                importance: importance,
+                done: task?.done ?? false,
+              );
               if (task == null) {
-                data.add(
-                  StudyTask(
-                    title: title.text.trim(),
-                    course: course.text.trim(),
-                    due: due,
-                    minutes: m,
-                    difficulty: difficulty,
-                    importance: importance,
-                  ),
-                );
+                data.add(updated);
               } else {
-                task.title = title.text.trim();
-                task.course = course.text.trim();
-                task.due = due;
-                task.minutes = m;
-                task.difficulty = difficulty;
-                task.importance = importance;
-                data.update();
+                data.update(updated);
               }
 
               Navigator.pop(ctx);
@@ -939,6 +1008,8 @@ Future<void> showTaskDialog(
       ),
     ),
   );
+
+  await Future<void>.delayed(const Duration(milliseconds: 500));
 
   title.dispose();
   course.dispose();
