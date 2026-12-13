@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'models/study_task.dart';
+import 'models/course.dart';
+import 'repositories/course_repository.dart';
 import 'repositories/task_repository.dart';
 
 import 'package:flutter/material.dart';
@@ -48,6 +50,25 @@ class PlannerData extends ChangeNotifier {
   PlannerData({this.uid}) {
     if (uid != null) {
       _repository = TaskRepository();
+      _courseRepository = CourseRepository();
+      _courseSubscription = _courseRepository!
+          .watchCourses(uid!)
+          .listen(
+            (records) {
+              courses
+                ..clear()
+                ..addAll(records);
+              coursesLoading = false;
+              courseError = null;
+              if (!_disposed) notifyListeners();
+            },
+            onError: (Object e) {
+              coursesLoading = false;
+              courseError = 'Unable to load courses.';
+              debugPrint('Course stream error: $e');
+              if (!_disposed) notifyListeners();
+            },
+          );
       loading = true;
       _subscription = _repository!
           .watchTasks(uid!)
@@ -85,6 +106,29 @@ class PlannerData extends ChangeNotifier {
   }
   final String? uid;
   TaskRepository? _repository;
+  CourseRepository? _courseRepository;
+  StreamSubscription<List<Course>>? _courseSubscription;
+  final List<Course> courses = [];
+  bool coursesLoading = true;
+  String? courseError;
+
+  String courseName(String id) {
+    for (final course in courses) {
+      if (course.id == id) return course.name;
+    }
+    return id;
+  }
+
+  Future<String> createCourse(String name, String term) async {
+    final repository = _courseRepository;
+    if (repository == null || uid == null) {
+      throw StateError('Sign in first.');
+    }
+    final course = Course(id: '', name: name, color: '#7561C9', term: term);
+    final id = await repository.addCourse(uid!, course);
+    return id;
+  }
+
   StreamSubscription<List<StudyTaskRecord>>? _subscription;
   final List<StudyTask> tasks = [];
   bool loading = false;
@@ -138,6 +182,7 @@ class PlannerData extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _subscription?.cancel();
+    _courseSubscription?.cancel();
     super.dispose();
   }
 }
@@ -752,7 +797,9 @@ class DashboardPage extends StatelessWidget {
                     child: Icon(Icons.book, color: purple),
                   ),
                   title: Text(t.title),
-                  subtitle: Text('${t.course} • ${dueLabel(t.due)}'),
+                  subtitle: Text(
+                    '${data.courseName(t.course)} • ${dueLabel(t.due)}',
+                  ),
                   trailing: Text('${t.minutes} min'),
                 ),
               ),
@@ -821,6 +868,16 @@ class TasksPage extends StatelessWidget {
             ),
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: OutlinedButton.icon(
+            onPressed: () => showCourseDialog(context, data),
+            icon: const Icon(Icons.school_outlined),
+            label: const Text('Add Course'),
+          ),
+        ),
+        if (data.coursesLoading) const LinearProgressIndicator(),
+        if (data.courseError != null) Text(data.courseError!),
         Expanded(
           child: data.tasks.isEmpty
               ? const Center(child: Text('No tasks yet. Add your first task!'))
@@ -845,7 +902,7 @@ class TasksPage extends StatelessWidget {
                           ),
                         ),
                         subtitle: Text(
-                          '${t.course} • ${dueLabel(t.due)}\n'
+                          '${data.courseName(t.course)} • ${dueLabel(t.due)}\n'
                           '${t.minutes} min • ${t.difficulty} • '
                           'Importance ${t.importance}/3',
                         ),
@@ -877,25 +934,168 @@ class TasksPage extends StatelessWidget {
   }
 }
 
+Future<void> showCourseDialog(BuildContext context, PlannerData data) async {
+  await showDialog<void>(
+    context: context,
+    builder: (_) => _CourseDialog(data: data),
+  );
+}
+
+class _CourseDialog extends StatefulWidget {
+  const _CourseDialog({required this.data});
+  final PlannerData data;
+  @override
+  State<_CourseDialog> createState() => _CourseDialogState();
+}
+
+class _CourseDialogState extends State<_CourseDialog> {
+  final name = TextEditingController();
+  final term = TextEditingController();
+  bool saving = false;
+  String? error;
+  @override
+  void dispose() {
+    name.dispose();
+    term.dispose();
+    super.dispose();
+  }
+
+  Future<void> save() async {
+    if (name.text.trim().isEmpty || term.text.trim().isEmpty) {
+      setState(() => error = 'Enter a course name and academic term.');
+      return;
+    }
+    setState(() {
+      saving = true;
+      error = null;
+    });
+    try {
+      await widget.data.createCourse(name.text.trim(), term.text.trim());
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      debugPrint('Course save error: $e');
+      if (mounted) {
+        setState(() {
+          saving = false;
+          error = 'Unable to save course. Try again.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Add Course'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(
+          controller: name,
+          maxLength: 200,
+          enabled: !saving,
+          decoration: const InputDecoration(labelText: 'Course name'),
+        ),
+        TextField(
+          controller: term,
+          maxLength: 100,
+          enabled: !saving,
+          decoration: const InputDecoration(labelText: 'Academic term'),
+        ),
+        if (error != null)
+          Text(error!, style: const TextStyle(color: Colors.red)),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: saving ? null : () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: saving ? null : save,
+        child: Text(saving ? 'Saving...' : 'Save'),
+      ),
+    ],
+  );
+}
+
 Future<void> showTaskDialog(
   BuildContext context,
   PlannerData data, {
   StudyTask? task,
 }) async {
-  final title = TextEditingController(text: task?.title ?? '');
-  final course = TextEditingController(text: task?.course ?? '');
-  final minutes = TextEditingController(text: '${task?.minutes ?? 60}');
-
-  DateTime due = task?.due ?? DateTime.now().add(const Duration(days: 1));
-
-  String difficulty = task?.difficulty ?? 'Medium';
-  int importance = task?.importance ?? 2;
-
-  await showDialog(
+  await showDialog<void>(
     context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setLocal) => AlertDialog(
-        title: Text(task == null ? 'Add Task' : 'Edit Task'),
+    builder: (_) => _TaskDialog(data: data, task: task),
+  );
+}
+
+class _TaskDialog extends StatefulWidget {
+  const _TaskDialog({required this.data, this.task});
+  final PlannerData data;
+  final StudyTask? task;
+  @override
+  State<_TaskDialog> createState() => _TaskDialogState();
+}
+
+class _TaskDialogState extends State<_TaskDialog> {
+  late final title = TextEditingController(text: widget.task?.title ?? '');
+  late final minutes = TextEditingController(
+    text: '${widget.task?.minutes ?? 60}',
+  );
+  late String? courseId = widget.task?.course;
+  late DateTime due =
+      widget.task?.due ?? DateTime.now().add(const Duration(days: 1));
+  late String difficulty = widget.task?.difficulty ?? 'Medium';
+  late int importance = widget.task?.importance ?? 2;
+  String? error;
+  @override
+  void dispose() {
+    title.dispose();
+    minutes.dispose();
+    super.dispose();
+  }
+
+  void save() {
+    final m = int.tryParse(minutes.text);
+    if (title.text.trim().isEmpty ||
+        title.text.trim().length > 200 ||
+        courseId == null ||
+        m == null ||
+        m < 1 ||
+        m > 1440) {
+      setState(
+        () => error =
+            'Enter a title, select a course and valid minutes (1–1440).',
+      );
+      return;
+    }
+    final task = widget.task;
+    final updated = StudyTask(
+      id: task?.id ?? '',
+      title: title.text.trim(),
+      course: courseId!,
+      due: due,
+      minutes: m,
+      difficulty: difficulty,
+      importance: importance,
+      done: task?.done ?? false,
+    );
+    if (task == null) {
+      widget.data.add(updated);
+    } else {
+      widget.data.update(updated);
+    }
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: widget.data,
+    builder: (context, _) {
+      final courses = widget.data.courses;
+      final legacy = courseId != null && !courses.any((c) => c.id == courseId);
+      return AlertDialog(
+        title: Text(widget.task == null ? 'Add Task' : 'Edit Task'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -904,10 +1104,36 @@ Future<void> showTaskDialog(
                 controller: title,
                 decoration: const InputDecoration(labelText: 'Task title'),
               ),
-              TextField(
-                controller: course,
+              DropdownButtonFormField<String>(
+                initialValue: courseId,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Course'),
+                items: [
+                  if (legacy)
+                    DropdownMenuItem(
+                      value: courseId,
+                      child: Text(
+                        widget.data.courseName(courseId!),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ...courses.map(
+                    (c) => DropdownMenuItem(
+                      value: c.id,
+                      child: Text(c.name, overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                ],
+                onChanged: (v) => setState(() => courseId = v),
               ),
+              TextButton.icon(
+                onPressed: () => showCourseDialog(context, widget.data),
+                icon: const Icon(Icons.add),
+                label: const Text('Create course'),
+              ),
+              if (widget.data.coursesLoading) const LinearProgressIndicator(),
+              if (widget.data.courseError != null)
+                Text(widget.data.courseError!),
               TextField(
                 controller: minutes,
                 keyboardType: TextInputType.number,
@@ -915,106 +1141,57 @@ Future<void> showTaskDialog(
                   labelText: 'Estimated minutes',
                 ),
               ),
-              const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 initialValue: difficulty,
                 decoration: const InputDecoration(labelText: 'Difficulty'),
                 items: ['Easy', 'Medium', 'Hard']
                     .map((v) => DropdownMenuItem(value: v, child: Text(v)))
                     .toList(),
-                onChanged: (v) {
-                  setLocal(() => difficulty = v ?? 'Medium');
-                },
+                onChanged: (v) => setState(() => difficulty = v ?? 'Medium'),
               ),
               DropdownButtonFormField<int>(
                 initialValue: importance,
                 decoration: const InputDecoration(labelText: 'Importance'),
-                items: [1, 2, 3]
-                    .map(
-                      (v) => DropdownMenuItem(value: v, child: Text('$v / 3')),
-                    )
+                items: [1, 2, 3, if (importance > 3) importance]
+                    .map((v) => DropdownMenuItem(value: v, child: Text('$v')))
                     .toList(),
-                onChanged: (v) {
-                  setLocal(() => importance = v ?? 2);
-                },
+                onChanged: (v) => setState(() => importance = v ?? 2),
               ),
               TextButton.icon(
                 onPressed: () async {
+                  final now = DateTime.now();
+                  final first = now.subtract(const Duration(days: 365));
+                  final last = now.add(const Duration(days: 730));
                   final d = await showDatePicker(
-                    context: ctx,
-                    initialDate: due,
-                    firstDate: DateTime.now().subtract(
-                      const Duration(days: 365),
-                    ),
-                    lastDate: DateTime.now().add(const Duration(days: 730)),
+                    context: context,
+                    initialDate: due.isBefore(first)
+                        ? first
+                        : due.isAfter(last)
+                        ? last
+                        : due,
+                    firstDate: first,
+                    lastDate: last,
                   );
-
-                  if (d != null) {
-                    setLocal(() => due = d);
-                  }
+                  if (mounted && d != null) setState(() => due = d);
                 },
                 icon: const Icon(Icons.calendar_today),
                 label: Text('Due: ${dueLabel(due)}'),
               ),
+              if (error != null)
+                Text(error!, style: const TextStyle(color: Colors.red)),
             ],
           ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: () => Navigator.pop(context),
             child: const Text('Cancel'),
           ),
-          FilledButton(
-            onPressed: () {
-              final m = int.tryParse(minutes.text);
-
-              if (title.text.trim().isEmpty ||
-                  course.text.trim().isEmpty ||
-                  m == null ||
-                  m <= 0 ||
-                  m > 1440 ||
-                  title.text.trim().length > 200 ||
-                  course.text.trim().length > 200) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Enter a title, course and valid estimated minutes.',
-                    ),
-                  ),
-                );
-                return;
-              }
-
-              final updated = StudyTask(
-                id: task?.id ?? '',
-                title: title.text.trim(),
-                course: course.text.trim(),
-                due: due,
-                minutes: m,
-                difficulty: difficulty,
-                importance: importance,
-                done: task?.done ?? false,
-              );
-              if (task == null) {
-                data.add(updated);
-              } else {
-                data.update(updated);
-              }
-
-              Navigator.pop(ctx);
-            },
-            child: const Text('Save'),
-          ),
+          FilledButton(onPressed: save, child: const Text('Save')),
         ],
-      ),
-    ),
+      );
+    },
   );
-
-  await Future<void>.delayed(const Duration(milliseconds: 500));
-
-  title.dispose();
-  course.dispose();
-  minutes.dispose();
 }
 
 class PlannerPage extends StatefulWidget {
@@ -1104,7 +1281,7 @@ class _PlannerPageState extends State<PlannerPage> {
                         ),
                         title: Text(t.title),
                         subtitle: Text(
-                          '${t.course} • ${t.minutes} min suggested',
+                          '${widget.data.courseName(t.course)} • ${t.minutes} min suggested',
                         ),
                         trailing: IconButton(
                           icon: const Icon(
@@ -1273,7 +1450,7 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
                         title: Text(t.title),
                         subtitle: Text(
                           '$reason\n'
-                          'Suggested focus: $allotted minutes • ${t.course}',
+                          'Suggested focus: $allotted minutes • ${widget.data.courseName(t.course)}',
                         ),
                         trailing: IconButton(
                           icon: const Icon(
