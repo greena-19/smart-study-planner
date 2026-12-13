@@ -9,7 +9,8 @@ service cloud.firestore {
     }
 
     function isOwner(uid) {
-      return isSignedIn() && request.auth.uid == uid;
+      return isSignedIn() &&
+        request.auth.uid == uid;
     }
 
     function validProfile(uid) {
@@ -24,6 +25,25 @@ service cloud.firestore {
         && data.preferences.dailyStudyMinutes is int
         && data.preferences.dailyStudyMinutes >= 0
         && data.preferences.dailyStudyMinutes <= 1440;
+    }
+
+    function validCourse() {
+      let data = request.resource.data;
+
+      return data.keys().hasAll([
+          'name', 'color', 'term'
+        ])
+        && data.keys().hasOnly([
+          'name', 'color', 'term'
+        ])
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 200
+        && data.color is string
+        && data.color.matches('^#[0-9A-Fa-f]{6}$')
+        && data.term is string
+        && data.term.size() > 0
+        && data.term.size() <= 100;
     }
 
     function validTask() {
@@ -70,27 +90,40 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    function validCourse() {
+    function validStudyPlan() {
       let data = request.resource.data;
 
       return data.keys().hasAll([
-          'name',
-          'color',
-          'term'
+          'date',
+          'availableMinutes',
+          'taskIds',
+          'scheduledBlocks',
+          'generatedAt',
+          'method'
         ])
         && data.keys().hasOnly([
-          'name',
-          'color',
-          'term'
+          'date',
+          'availableMinutes',
+          'taskIds',
+          'scheduledBlocks',
+          'generatedAt',
+          'method'
         ])
-        && data.name is string
-        && data.name.size() > 0
-        && data.name.size() <= 200
-        && data.color is string
-        && data.color.matches('^#[0-9A-Fa-f]{6}$')
-        && data.term is string
-        && data.term.size() > 0
-        && data.term.size() <= 100;
+        && data.date is timestamp
+        && data.availableMinutes is int
+        && data.availableMinutes >= 0
+        && data.availableMinutes <= 1440
+        && data.taskIds is list
+        && data.scheduledBlocks is list
+        && data.taskIds.size() <= 1440
+        && data.taskIds.size() <= data.availableMinutes
+        && data.taskIds.size() ==
+           data.scheduledBlocks.size()
+        && data.taskIds.toSet().size() ==
+           data.taskIds.size()
+        && data.generatedAt is timestamp
+        && data.generatedAt == request.time
+        && data.method in ['baseline', 'adaptive'];
     }
 
     match /users/{uid} {
@@ -102,10 +135,12 @@ service cloud.firestore {
 
       allow update: if isOwner(uid)
         && validProfile(uid)
-        && request.resource.data.role == resource.data.role
-        && request.resource.data.uid == resource.data.uid
-        && request.resource.data.createdAt
-           == resource.data.createdAt;
+        && request.resource.data.role ==
+           resource.data.role
+        && request.resource.data.uid ==
+           resource.data.uid
+        && request.resource.data.createdAt ==
+           resource.data.createdAt;
 
       allow delete: if false;
 
@@ -113,10 +148,7 @@ service cloud.firestore {
 
         allow read: if isOwner(uid);
 
-        allow create: if isOwner(uid)
-          && validCourse();
-
-        allow update: if isOwner(uid)
+        allow create, update: if isOwner(uid)
           && validCourse();
 
         allow delete: if false;
@@ -128,12 +160,25 @@ service cloud.firestore {
 
         allow create: if isOwner(uid)
           && validTask()
-          && request.resource.data.createdAt == request.time;
+          && request.resource.data.createdAt ==
+             request.time;
 
         allow update: if isOwner(uid)
           && validTask()
-          && request.resource.data.createdAt
-             == resource.data.createdAt;
+          && request.resource.data.createdAt ==
+             resource.data.createdAt;
+
+        allow delete: if isOwner(uid);
+      }
+
+      match /studyPlans/{planId} {
+
+        allow read: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && validStudyPlan();
+
+        allow update: if false;
 
         allow delete: if isOwner(uid);
       }
