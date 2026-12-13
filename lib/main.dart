@@ -163,6 +163,34 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
+  Future<void> resetPassword() async {
+    if (loading) return;
+    final address = email.text.trim();
+    if (address.isEmpty || !address.contains('@')) {
+      showError('Enter a valid email address first.');
+      return;
+    }
+    setState(() => loading = true);
+    const confirmation =
+        'If an account exists for this email, a password reset link will be sent.';
+    try {
+      await AuthService().resetPassword(address);
+      if (mounted) showError(confirmation);
+    } on FirebaseAuthException catch (e) {
+      if (mounted) {
+        showError(
+          e.code == 'user-not-found'
+              ? confirmation
+              : AuthService.errorMessage(e),
+        );
+      }
+    } catch (_) {
+      if (mounted) showError('Unable to request a reset. Please try again.');
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
   void showError(String message) {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
@@ -247,6 +275,10 @@ class _LoginPageState extends State<LoginPage> {
                           );
                         },
                   child: const Text('Create an account'),
+                ),
+                TextButton(
+                  onPressed: loading ? null : resetPassword,
+                  child: const Text('Forgot Password?'),
                 ),
                 const SizedBox(height: 8),
                 const Text(
