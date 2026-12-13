@@ -1,17 +1,16 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 class AuthService {
   final FirebaseAuth _auth;
-
   AuthService({FirebaseAuth? auth}) : _auth = auth ?? FirebaseAuth.instance;
+  static Future<void>? _googleInitialization;
+  static Future<void> _initializeGoogle() =>
+      _googleInitialization ??= GoogleSignIn.instance.initialize();
 
-  // Current authenticated user
   User? get currentUser => _auth.currentUser;
-
-  // Listen for authentication state changes
   Stream<User?> get authStateChanges => _auth.authStateChanges();
 
-  // Register a new user
   Future<UserCredential> signUp({
     required String name,
     required String email,
@@ -21,34 +20,45 @@ class AuthService {
       email: email.trim(),
       password: password,
     );
-
     await credential.user?.updateDisplayName(name.trim());
-
     return credential;
   }
 
-  // Sign in an existing user
   Future<UserCredential> signIn({
     required String email,
     required String password,
-  }) async {
-    return await _auth.signInWithEmailAndPassword(
-      email: email.trim(),
-      password: password,
+  }) =>
+      _auth.signInWithEmailAndPassword(email: email.trim(), password: password);
+
+  Future<UserCredential> signInWithGoogle() async {
+    await _initializeGoogle();
+    final account = await GoogleSignIn.instance.authenticate();
+    final idToken = account.authentication.idToken;
+    if (idToken == null) {
+      throw FirebaseAuthException(code: 'missing-google-token');
+    }
+    return _auth.signInWithCredential(
+      GoogleAuthProvider.credential(idToken: idToken),
     );
   }
 
-  // Send password reset email
-  Future<void> resetPassword(String email) async {
-    await _auth.sendPasswordResetEmail(email: email.trim());
-  }
+  Future<void> resetPassword(String email) =>
+      _auth.sendPasswordResetEmail(email: email.trim());
 
-  // Sign out the current user
   Future<void> signOut() async {
-    await _auth.signOut();
+    try {
+      if (_auth.currentUser?.providerData.any(
+            (p) => p.providerId == 'google.com',
+          ) ??
+          false) {
+        await _initializeGoogle();
+        await GoogleSignIn.instance.signOut();
+      }
+    } finally {
+      await _auth.signOut();
+    }
   }
 
-  // Convert Firebase errors into readable messages
   static String errorMessage(FirebaseAuthException error) {
     switch (error.code) {
       case 'invalid-email':
@@ -69,6 +79,10 @@ class AuthService {
         return 'Too many attempts. Please try again later.';
       case 'operation-not-allowed':
         return 'This sign-in method is not enabled.';
+      case 'account-exists-with-different-credential':
+        return 'Sign in using your existing account method.';
+      case 'missing-google-token':
+        return 'Google did not return a sign-in token. Please try again.';
       default:
         return 'Authentication failed. Please try again.';
     }

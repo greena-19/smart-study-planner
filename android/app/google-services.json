@@ -12,7 +12,20 @@
           "package_name": "com.example.smart_study_planner"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "8418285244-hc2andsbgrcshnre6rrfm1249oikq930.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.smart_study_planner",
+            "certificate_hash": "7a15e43b0a72b24cb355563713ddfbfa087ab84f"
+          }
+        },
+        {
+          "client_id": "8418285244-6qceq3vbos3aglbj0ie0jpb48r9iub29.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCsT9ujKw3t3cjd6yxFuEZCA_GCfMf6QZ4"
@@ -20,7 +33,19 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "8418285244-6qceq3vbos3aglbj0ie0jpb48r9iub29.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "8418285244-fd0u4ju0dcrf48mv28lb35a8h0ljc9mm.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.smartStudyPlanner"
+              }
+            }
+          ]
         }
       }
     }

@@ -4,6 +4,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import 'services/auth_service.dart';
 
+import 'package:google_sign_in/google_sign_in.dart';
+
 import 'firebase_options.dart';
 
 Future<void> main() async {
@@ -199,6 +201,24 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
+  Future<void> loginWithGoogle() async {
+    if (loading) return;
+    setState(() => loading = true);
+    try {
+      await AuthService().signInWithGoogle();
+    } on GoogleSignInException catch (e) {
+      if (mounted && e.code != GoogleSignInExceptionCode.canceled) {
+        showError('Google sign-in failed (${e.code.name}). Please try again.');
+      }
+    } on FirebaseAuthException catch (e) {
+      if (mounted) showError(AuthService.errorMessage(e));
+    } catch (_) {
+      if (mounted) showError('Google sign-in failed. Please try again.');
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
   Future<void> resetPassword() async {
     if (loading) return;
     final address = email.text.trim();
@@ -311,6 +331,12 @@ class _LoginPageState extends State<LoginPage> {
                           );
                         },
                   child: const Text('Create an account'),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: loading ? null : loginWithGoogle,
+                  icon: const Icon(Icons.account_circle_outlined),
+                  label: const Text('Sign in with Google'),
                 ),
                 TextButton(
                   onPressed: loading ? null : resetPassword,
