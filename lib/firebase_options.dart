@@ -56,13 +56,14 @@ class DefaultFirebaseOptions {
     projectId: 'smart-study-planner-26',
     storageBucket: 'smart-study-planner-26.firebasestorage.app',
   );
-
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyAyaggRI4Fu6oJ1HXWBT4IBd64VFy01TZ4',
     appId: '1:8418285244:ios:5465666791988b788aa2b9',
     messagingSenderId: '8418285244',
     projectId: 'smart-study-planner-26',
     storageBucket: 'smart-study-planner-26.firebasestorage.app',
+    androidClientId: '8418285244-hc2andsbgrcshnre6rrfm1249oikq930.apps.googleusercontent.com',
+    iosClientId: '8418285244-fd0u4ju0dcrf48mv28lb35a8h0ljc9mm.apps.googleusercontent.com',
     iosBundleId: 'com.example.smartStudyPlanner',
   );
 }

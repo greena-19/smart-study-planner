@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
+import 'services/firebase_monitoring_service.dart';
 import 'models/study_task.dart';
 import 'models/course.dart';
 import 'repositories/course_repository.dart';
@@ -23,11 +26,21 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 import 'firebase_options.dart';
 
+Future<void> monitor(Future<void> Function() action) async {
+  if (Firebase.apps.isEmpty) return;
+  try {
+    await action();
+  } catch (_) {
+    debugPrint('Monitoring operation unavailable.');
+  }
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
+  await monitor(FirebaseMonitoringService.instance.initialize);
   runApp(const SmartStudyPlannerApp());
 }
 
@@ -156,6 +169,13 @@ class PlannerData extends ChangeNotifier {
         actualMinutes: actual,
       ),
     );
+    unawaited(
+      monitor(
+        () => FirebaseMonitoringService.instance.logFeedbackSubmitted(
+          accepted: accepted,
+        ),
+      ),
+    );
   }
 
   TaskRepository? _repository;
@@ -221,6 +241,7 @@ class PlannerData extends ChangeNotifier {
 
   Future<void> add(StudyTask task) => _write(() async {
     await _repository!.addTask(uid!, _record(task));
+    unawaited(monitor(FirebaseMonitoringService.instance.logTaskCreated));
   });
   Future<void> toggle(StudyTask task) => _write(() async {
     await _repository!.setCompleted(uid!, task.id, !task.done);
@@ -1413,9 +1434,49 @@ class _SchedulePageState extends State<_SchedulePage> {
     widget.data.uid!,
   );
 
+  bool adaptiveEnabled = true;
+  bool refreshingConfig = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (Firebase.apps.isNotEmpty) {
+      adaptiveEnabled =
+          FirebaseMonitoringService.instance.adaptiveSchedulingEnabled;
+    }
+  }
+
+  Future<void> refreshConfig() async {
+    setState(() => refreshingConfig = true);
+    try {
+      final enabled = await FirebaseMonitoringService.instance
+          .refreshConfiguration();
+      if (mounted) setState(() => adaptiveEnabled = enabled);
+    } finally {
+      if (mounted) setState(() => refreshingConfig = false);
+    }
+  }
+
+  void generate({required bool baselineOnly}) {
+    setState(() {
+      generated = true;
+      useBaseline = baselineOnly;
+    });
+    final result = schedule();
+    unawaited(
+      monitor(
+        () => FirebaseMonitoringService.instance.logPlanGenerated(
+          method: result.method,
+          availableMinutes: result.availableMinutes,
+          scheduledMinutes: result.scheduledMinutes,
+        ),
+      ),
+    );
+  }
+
   StudySchedule schedule() {
     final tasks = widget.data.tasks.map(widget.data._record).toList();
-    if (useBaseline) {
+    if (useBaseline || !adaptiveEnabled) {
       return baseline.generateBaseline(
         tasks: tasks,
         availableMinutes: available,
@@ -1438,11 +1499,26 @@ class _SchedulePageState extends State<_SchedulePage> {
         widget.data.uid!,
         StudyPlan.fromSchedule(schedule: result, date: selected),
       );
+      unawaited(
+        monitor(
+          () => FirebaseMonitoringService.instance.logPlanSaved(
+            method: result.method,
+          ),
+        ),
+      );
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Study plan saved.')));
       }
-    } catch (e) {
+    } catch (e, stack) {
+      unawaited(
+        monitor(
+          () => FirebaseMonitoringService.instance.recordError(
+            StateError('Study plan save failed'),
+            stack,
+          ),
+        ),
+      );
       debugPrint('Study plan save failed: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1492,6 +1568,20 @@ class _SchedulePageState extends State<_SchedulePage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    Text(
+                      adaptiveEnabled ? 'Adaptive scheduling enabled' : 'Adaptive scheduling disabled remotely. Using baseline.',
+                    ),
+                    TextButton.icon(
+                      onPressed: refreshingConfig || saving
+                          ? null
+                          : refreshConfig,
+                      icon: const Icon(Icons.refresh),
+                      label: Text(
+                        refreshingConfig
+                            ? 'Refreshing...'
+                            : 'Refresh configuration',
+                      ),
+                    ),
                     const Text('Available study time'),
                     DropdownButton<int>(
                       value: available,
@@ -1523,12 +1613,13 @@ class _SchedulePageState extends State<_SchedulePage> {
                               widget.data.loading ||
                               widget.data.error != null
                           ? null
-                          : () => setState(() {
-                              generated = true;
-                              useBaseline = false;
-                            }),
+                          : () => generate(baselineOnly: false),
                       icon: const Icon(Icons.auto_awesome),
-                      label: const Text('Generate Study Plan'),
+                      label: Text(
+                        adaptiveEnabled
+                            ? 'Generate Study Plan'
+                            : 'Generate Baseline Plan',
+                      ),
                     ),
                     OutlinedButton(
                       onPressed:
@@ -1536,10 +1627,7 @@ class _SchedulePageState extends State<_SchedulePage> {
                               widget.data.loading ||
                               widget.data.error != null
                           ? null
-                          : () => setState(() {
-                              generated = true;
-                              useBaseline = true;
-                            }),
+                          : () => generate(baselineOnly: true),
                       child: const Text('Use baseline'),
                     ),
                   ],
@@ -1552,7 +1640,9 @@ class _SchedulePageState extends State<_SchedulePage> {
                 padding: const EdgeInsets.all(16),
                 child: Text(widget.data.feedbackError!),
               ),
-            if (!useBaseline && widget.data.effortFactors.isNotEmpty)
+            if (adaptiveEnabled &&
+                !useBaseline &&
+                widget.data.effortFactors.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text(
@@ -1882,6 +1972,36 @@ class _ProfilePageState extends State<ProfilePage> {
           enabled: !signingOut,
           onTap: signingOut ? null : logout,
         ),
+        if (kDebugMode)
+          ListTile(
+            leading: const Icon(Icons.bug_report_outlined, color: purple),
+            title: const Text('Test Crashlytics'),
+            subtitle: const Text('Debug only: intentionally closes the app.'),
+            onTap: () async {
+              final confirmed = await showDialog<bool>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('Trigger test crash?'),
+                  content: const Text(
+                    'Save your work first. The app will close intentionally.',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Cancel'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('Crash app'),
+                    ),
+                  ],
+                ),
+              );
+              if (confirmed == true) {
+                FirebaseMonitoringService.instance.triggerTestCrash();
+              }
+            },
+          ),
         const ListTile(
           leading: Icon(Icons.info_outline, color: purple),
           title: Text('About Smart Study Planner'),
