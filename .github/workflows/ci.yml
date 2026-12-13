@@ -1,0 +1,62 @@
+name: Smart Study Planner CI
+
+on:
+  push:
+    branches:
+      - main
+      - greena-backend
+      - anuradha-frontend
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  flutter-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.2'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze Flutter code
+        run: flutter analyze
+
+      - name: Run Flutter tests
+        run: flutter test
+
+  firestore-security-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install testing dependencies
+        run: npm ci --prefix security-tests
+
+      - name: Install Firebase CLI
+        run: npm install -g firebase-tools@15.37.0
+
+      - name: Run Firestore security tests
+        run: |
+          firebase emulators:exec --only firestore --project demo-smart-study-planner "node --test security-tests/firestore.test.cjs"
