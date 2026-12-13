@@ -1,4 +1,3 @@
-
 rules_version = '2';
 
 service cloud.firestore {
@@ -197,6 +196,16 @@ service cloud.firestore {
            resource.data.createdAt;
 
       allow delete: if false;
+
+      // Cloud Function-generated statistics
+      // Users can read their own statistics.
+      // Only trusted server-side code can modify them.
+      match /statistics/{statId} {
+
+        allow read: if isOwner(uid);
+
+        allow create, update, delete: if false;
+      }
 
       // Course collection
       match /courses/{courseId} {
