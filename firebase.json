@@ -1,1 +1,65 @@
-{"flutter":{"platforms":{"android":{"default":{"projectId":"smart-study-planner-26","appId":"1:8418285244:android:fd2c40c2285e64198aa2b9","fileOutput":"android/app/google-services.json"}},"ios":{"default":{"projectId":"smart-study-planner-26","appId":"1:8418285244:ios:5465666791988b788aa2b9","uploadDebugSymbols":true,"fileOutput":"ios/Runner/GoogleService-Info.plist"}},"dart":{"lib/firebase_options.dart":{"projectId":"smart-study-planner-26","configurations":{"android":"1:8418285244:android:fd2c40c2285e64198aa2b9","ios":"1:8418285244:ios:5465666791988b788aa2b9"}}}}},"firestore":{"database":"(default)","location":"nam5","rules":"firestore.rules","indexes":"firestore.indexes.json"}}
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "smart-study-planner-26",
+          "appId": "1:8418285244:android:fd2c40c2285e64198aa2b9",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "ios": {
+        "default": {
+          "projectId": "smart-study-planner-26",
+          "appId": "1:8418285244:ios:5465666791988b788aa2b9",
+          "uploadDebugSymbols": true,
+          "fileOutput": "ios/Runner/GoogleService-Info.plist"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "smart-study-planner-26",
+          "configurations": {
+            "android": "1:8418285244:android:fd2c40c2285e64198aa2b9",
+            "ios": "1:8418285244:ios:5465666791988b788aa2b9"
+          }
+        }
+      }
+    }
+  },
+  "firestore": {
+    "database": "(default)",
+    "location": "nam5",
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "disallowLegacyRuntimeConfig": true,
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        "*.local"
+      ]
+    }
+  ],
+  "emulators": {
+    "auth": {
+      "port": 9099
+    },
+    "functions": {
+      "port": 5001
+    },
+    "firestore": {
+      "port": 8080
+    },
+    "ui": {
+      "enabled": true
+    },
+    "singleProjectMode": true
+  }
+}
