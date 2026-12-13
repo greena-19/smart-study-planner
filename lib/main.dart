@@ -14,6 +14,9 @@ import 'services/user_service.dart';
 import 'services/study_scheduler.dart';
 import 'services/adaptive_scheduler.dart';
 import 'models/study_plan.dart';
+import 'models/study_feedback.dart';
+import 'repositories/feedback_repository.dart';
+import 'services/effort_estimator.dart';
 import 'repositories/study_plan_repository.dart';
 
 import 'package:google_sign_in/google_sign_in.dart';
@@ -54,6 +57,26 @@ class PlannerData extends ChangeNotifier {
   PlannerData({this.uid}) {
     if (uid != null) {
       _repository = TaskRepository();
+      _feedbackRepository = FeedbackRepository();
+      feedbackLoading = true;
+      _feedbackSubscription = _feedbackRepository!
+          .watchFeedback(uid!)
+          .listen(
+            (records) {
+              if (_disposed) return;
+              feedback = records;
+              feedbackLoading = false;
+              feedbackError = null;
+              notifyListeners();
+            },
+            onError: (Object e) {
+              if (_disposed) return;
+              feedback = [];
+              feedbackLoading = false;
+              feedbackError = 'Feedback unavailable. Using original estimates.';
+              notifyListeners();
+            },
+          );
       _courseRepository = CourseRepository();
       _courseSubscription = _courseRepository!
           .watchCourses(uid!)
@@ -109,6 +132,32 @@ class PlannerData extends ChangeNotifier {
     }
   }
   final String? uid;
+  FeedbackRepository? _feedbackRepository;
+  StreamSubscription<List<StudyFeedback>>? _feedbackSubscription;
+  List<StudyFeedback> feedback = [];
+  bool feedbackLoading = false;
+  String? feedbackError;
+  Map<String, double> get effortFactors =>
+      EffortEstimator().calculateFactors(feedback);
+
+  Future<void> recordFeedback(StudyTask task, int actual, bool accepted) async {
+    final repository = _feedbackRepository;
+    if (repository == null || uid == null || task.id.isEmpty) {
+      throw StateError('A saved task and signed-in user are required.');
+    }
+    await repository.addFeedback(
+      uid!,
+      StudyFeedback(
+        id: task.id,
+        taskId: task.id,
+        courseId: task.course,
+        recommendationAccepted: accepted,
+        estimatedMinutes: task.minutes,
+        actualMinutes: actual,
+      ),
+    );
+  }
+
   TaskRepository? _repository;
   CourseRepository? _courseRepository;
   StreamSubscription<List<Course>>? _courseSubscription;
@@ -187,6 +236,7 @@ class PlannerData extends ChangeNotifier {
     _disposed = true;
     _subscription?.cancel();
     _courseSubscription?.cancel();
+    _feedbackSubscription?.cancel();
     super.dispose();
   }
 }
@@ -916,11 +966,18 @@ class TasksPage extends StatelessWidget {
                             if (v == 'delete') {
                               data.remove(t);
                             }
+                            if (v == 'feedback') {
+                              showFeedbackDialog(context, data, t);
+                            }
                             if (v == 'edit') {
                               showTaskDialog(context, data, task: t);
                             }
                           },
                           itemBuilder: (_) => const [
+                            PopupMenuItem(
+                              value: 'feedback',
+                              child: Text('Record Feedback'),
+                            ),
                             PopupMenuItem(value: 'edit', child: Text('Edit')),
                             PopupMenuItem(
                               value: 'delete',
@@ -1198,6 +1255,127 @@ class _TaskDialogState extends State<_TaskDialog> {
   );
 }
 
+Future<void> showFeedbackDialog(
+  BuildContext context,
+  PlannerData data,
+  StudyTask task,
+) async {
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _FeedbackDialog(data: data, task: task),
+  );
+}
+
+class _FeedbackDialog extends StatefulWidget {
+  const _FeedbackDialog({required this.data, required this.task});
+  final PlannerData data;
+  final StudyTask task;
+
+  @override
+  State<_FeedbackDialog> createState() => _FeedbackDialogState();
+}
+
+class _FeedbackDialogState extends State<_FeedbackDialog> {
+  final actual = TextEditingController();
+  bool accepted = false;
+  bool saving = false;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    for (final item in widget.data.feedback) {
+      if (item.taskId == widget.task.id) {
+        actual.text = '${item.actualMinutes}';
+        accepted = item.recommendationAccepted;
+        break;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    actual.dispose();
+    super.dispose();
+  }
+
+  Future<void> save() async {
+    if (saving) return;
+    final minutes = int.tryParse(actual.text.trim());
+    if (minutes == null || minutes < 1 || minutes > 1440) {
+      setState(() => error = 'Enter actual minutes between 1 and 1440.');
+      return;
+    }
+    setState(() {
+      saving = true;
+      error = null;
+    });
+    try {
+      await widget.data.recordFeedback(widget.task, minutes, accepted);
+      if (!mounted) return;
+      Navigator.pop(context);
+    } catch (e) {
+      debugPrint('Feedback save failed: $e');
+      if (mounted) {
+        setState(() {
+          saving = false;
+          error = 'Unable to save feedback. Check your connection and task details.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !saving,
+    child: AlertDialog(
+      title: const Text('Record Feedback'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.task.title),
+            Text('Original estimate: ${widget.task.minutes} min'),
+            TextField(
+              controller: actual,
+              enabled: !saving,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Actual total study minutes',
+              ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Followed the recommendation'),
+              value: accepted,
+              onChanged: saving
+                  ? null
+                  : (value) => setState(() => accepted = value),
+            ),
+            const Text(
+              'Enter the total time for the entire task. Saving again replaces its previous feedback.',
+            ),
+            if (error != null)
+              Text(error!, style: const TextStyle(color: Colors.red)),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: saving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: saving ? null : save,
+          child: Text(saving ? 'Saving...' : 'Save Feedback'),
+        ),
+      ],
+    ),
+  );
+}
+
 class PlannerPage extends StatelessWidget {
   final PlannerData data;
   const PlannerPage({super.key, required this.data});
@@ -1247,6 +1425,7 @@ class _SchedulePageState extends State<_SchedulePage> {
     return adaptive.reschedule(
       updatedTasks: tasks,
       remainingAvailableMinutes: available,
+      effortFactors: widget.data.effortFactors,
       now: selected,
     );
   }
@@ -1367,6 +1546,19 @@ class _SchedulePageState extends State<_SchedulePage> {
                 ),
               ),
             ),
+            if (widget.data.feedbackLoading) const LinearProgressIndicator(),
+            if (widget.data.feedbackError != null)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(widget.data.feedbackError!),
+              ),
+            if (!useBaseline && widget.data.effortFactors.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  'Personalized effort: ${widget.data.effortFactors.entries.map((e) => "${widget.data.courseName(e.key)} ${e.value.toStringAsFixed(2)}×").join(", ")}',
+                ),
+              ),
             if (result == null)
               const Padding(
                 padding: EdgeInsets.all(20),
@@ -1427,13 +1619,25 @@ class _SchedulePageState extends State<_SchedulePage> {
                     subtitle: Text(
                       '${widget.data.courseName(task.course)} • ${block.minutes} min\n${block.reason}',
                     ),
-                    trailing: IconButton(
-                      tooltip: 'Mark entire task complete',
-                      icon: const Icon(
-                        Icons.check_circle_outline,
-                        color: purple,
-                      ),
-                      onPressed: saving ? null : () => widget.data.toggle(task),
+                    trailing: PopupMenuButton<String>(
+                      enabled: !saving,
+                      onSelected: (value) {
+                        if (value == 'feedback') {
+                          showFeedbackDialog(context, widget.data, task);
+                        } else if (value == 'complete' && !task.done) {
+                          widget.data.toggle(task);
+                        }
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                          value: 'feedback',
+                          child: Text('Record Feedback'),
+                        ),
+                        PopupMenuItem(
+                          value: 'complete',
+                          child: Text('Mark task complete'),
+                        ),
+                      ],
                     ),
                   ),
                 );
