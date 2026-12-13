@@ -1,5 +1,9 @@
 import 'dart:async';
 
+import 'package:firebase_messaging/firebase_messaging.dart';
+
+import 'services/notification_service.dart';
+
 import 'package:flutter/foundation.dart';
 
 import 'services/firebase_monitoring_service.dart';
@@ -653,6 +657,89 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int index = 0;
+  StreamSubscription<RemoteMessage>? _foreground;
+  StreamSubscription<RemoteMessage>? _opened;
+  StreamSubscription<dynamic>? _preferences;
+  bool _remindersEnabled = false;
+  Future<void> _syncQueue = Future.value();
+
+  @override
+  void initState() {
+    super.initState();
+    final uid = widget.data.uid;
+    if (uid == null || Firebase.apps.isEmpty) return;
+    final service = NotificationService.instance;
+    _foreground = service.foregroundMessages.listen((message) {
+      if (!mounted || !_remindersEnabled) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Study reminder: review your study plan.'),
+          action: SnackBarAction(
+            label: 'Open',
+            onPressed: () => _openReminder(message),
+          ),
+        ),
+      );
+    });
+    _opened = service.openedMessages.listen(_openReminder);
+    _preferences = UserService()
+        .watchProfile(uid)
+        .listen(
+          (snapshot) {
+            final data = snapshot.data();
+            final prefs = data?['preferences'];
+            final enabled =
+                data?['notificationEnabled'] == true &&
+                prefs is Map &&
+                prefs['studyReminders'] == true;
+            _remindersEnabled = enabled;
+            _syncQueue = _syncQueue.then((_) async {
+              if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) {
+                return;
+              }
+              if (_remindersEnabled) {
+                if (await service.initialize() &&
+                    mounted &&
+                    _remindersEnabled) {
+                  await service.subscribeToReminders();
+                }
+              } else {
+                await service.unsubscribeFromReminders();
+              }
+            });
+          },
+          onError: (Object error) {
+            _remindersEnabled = false;
+            debugPrint('Notification preferences unavailable.');
+          },
+        );
+    unawaited(_checkInitialMessage());
+  }
+
+  Future<void> _checkInitialMessage() async {
+    try {
+      final message = await NotificationService.instance.getInitialMessage();
+      if (message != null) _openReminder(message);
+    } catch (_) {
+      debugPrint('Initial notification unavailable.');
+    }
+  }
+
+  void _openReminder(RemoteMessage message) {
+    if (!mounted) return;
+    final route = message.data['route'];
+    if (route == 'planner' || route == null) {
+      setState(() => index = 2);
+    }
+  }
+
+  @override
+  void dispose() {
+    _foreground?.cancel();
+    _opened?.cancel();
+    _preferences?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1899,6 +1986,7 @@ class _ProfilePageState extends State<ProfilePage> {
     if (signingOut) return;
     setState(() => signingOut = true);
     try {
+      await NotificationService.instance.unsubscribeFromReminders();
       await AuthService().signOut();
     } catch (_) {
       if (mounted) {
@@ -1965,6 +2053,35 @@ class _ProfilePageState extends State<ProfilePage> {
               loadingPreferences || savingPreferences || !preferencesReady
               ? null
               : (v) => savePreferences(reminderValue: v),
+        ),
+        ListTile(
+          leading: const Icon(
+            Icons.notifications_active_outlined,
+            color: purple,
+          ),
+          title: const Text('Check push notification setup'),
+          onTap: !preferencesReady || savingPreferences
+              ? null
+              : () async {
+                  final service = NotificationService.instance;
+                  final enabled = notifications && reminders;
+                  final ready =
+                      enabled &&
+                      await service.initialize() &&
+                      await service.subscribeToReminders();
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        !enabled
+                            ? 'Enable both reminder preferences first.'
+                            : ready
+                            ? 'Reminder topic subscribed.'
+                            : 'Push unavailable. Check permission and APNs configuration.',
+                      ),
+                    ),
+                  );
+                },
         ),
         ListTile(
           leading: const Icon(Icons.logout, color: purple),
