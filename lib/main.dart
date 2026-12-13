@@ -132,6 +132,42 @@ class _LoginPageState extends State<LoginPage> {
   final email = TextEditingController();
   final password = TextEditingController();
 
+  bool loading = false;
+
+  Future<void> login() async {
+    if (loading) return;
+    if (email.text.trim().isEmpty || password.text.isEmpty) {
+      showError('Enter your email and password.');
+      return;
+    }
+    setState(() => loading = true);
+    try {
+      final credential = await AuthService().signIn(
+        email: email.text,
+        password: password.text,
+      );
+      if (!mounted) return;
+      final signedInEmail = credential.user?.email ?? email.text.trim();
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => AppShell(data: widget.data, email: signedInEmail),
+        ),
+      );
+    } on FirebaseAuthException catch (e) {
+      if (mounted) showError(AuthService.errorMessage(e));
+    } catch (_) {
+      if (mounted) showError('Sign in failed. Please try again.');
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  void showError(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
   void dispose() {
     email.dispose();
@@ -166,6 +202,7 @@ class _LoginPageState extends State<LoginPage> {
                 const SizedBox(height: 34),
                 TextField(
                   controller: email,
+                  enabled: !loading,
                   keyboardType: TextInputType.emailAddress,
                   decoration: const InputDecoration(
                     labelText: 'Email',
@@ -176,6 +213,7 @@ class _LoginPageState extends State<LoginPage> {
                 const SizedBox(height: 16),
                 TextField(
                   controller: password,
+                  enabled: !loading,
                   obscureText: true,
                   decoration: const InputDecoration(
                     labelText: 'Password',
@@ -185,45 +223,34 @@ class _LoginPageState extends State<LoginPage> {
                 ),
                 const SizedBox(height: 22),
                 FilledButton(
-                  onPressed: () {
-                    if (email.text.trim().isEmpty || password.text.length < 6) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Enter an email and a password with at least 6 characters.',
-                          ),
-                        ),
-                      );
-                      return;
-                    }
-
-                    Navigator.pushReplacement(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => AppShell(
-                          data: widget.data,
-                          email: email.text.trim(),
-                        ),
-                      ),
-                    );
-                  },
-                  child: const Padding(
-                    padding: EdgeInsets.all(13),
-                    child: Text('Sign In'),
+                  onPressed: loading ? null : login,
+                  child: Padding(
+                    padding: const EdgeInsets.all(13),
+                    child: loading
+                        ? const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('Sign In'),
                   ),
                 ),
                 TextButton(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const SignupPage()),
-                    );
-                  },
+                  onPressed: loading
+                      ? null
+                      : () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const SignupPage(),
+                            ),
+                          );
+                        },
                   child: const Text('Create an account'),
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Demo interface — authentication will be connected to Firebase.',
+                  'Sign in with your registered account.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12, color: Colors.black45),
                 ),
