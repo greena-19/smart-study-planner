@@ -1,0 +1,13 @@
+Scenario,AvailableMinutes,BaselineScheduled,AdaptiveScheduled,BaselineCompletion,AdaptiveCompletion,BaselineFeasible,AdaptiveFeasible,BaselineMicroseconds,AdaptiveMicroseconds
+Normal workload,180,135,135,100.00,100.00,true,true,1197,1104
+Conflicting deadlines,120,120,120,66.67,66.67,true,true,255,58
+Insufficient time,45,45,45,0.00,0.00,true,true,16,16
+Overdue tasks,90,90,90,100.00,100.00,true,true,20,19
+Zero availability,0,0,0,0.00,0.00,true,true,2,3
+Empty task list,120,0,0,0.00,0.00,true,true,2,2
+Completed task exclusion,90,30,30,100.00,100.00,true,true,9,12
+Missing estimate represented as zero,90,45,45,100.00,100.00,true,true,9,9
+High importance tasks,60,60,60,83.33,83.33,true,true,16,13
+Reduced availability,30,30,30,0.00,0.00,true,true,14,13
+Personalized slower effort,90,60,90,0.00,100.00,true,true,8,14
+Personalized faster effort,90,90,60,100.00,100.00,true,true,20,20

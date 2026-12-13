@@ -1,0 +1,14 @@
+SCHEDULER COMPARATIVE EVALUATION
+
+Scenarios: 12
+
+Baseline average weighted completion:
+54.17%
+
+Adaptive average weighted completion:
+62.50%
+
+Baseline feasibility: 12/12
+Adaptive feasibility: 12/12
+
+Results generated using synthetic study tasks.

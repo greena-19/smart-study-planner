@@ -1,0 +1,280 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn()
+        && request.auth.uid == uid;
+    }
+
+    // User profile validation
+    function validProfile(uid) {
+      let data = request.resource.data;
+
+      return data.uid == uid
+        && data.displayName is string
+        && data.email is string
+        && data.role == 'student'
+        && data.notificationEnabled is bool
+        && data.preferences.studyReminders is bool
+        && data.preferences.dailyStudyMinutes is int
+        && data.preferences.dailyStudyMinutes >= 0
+        && data.preferences.dailyStudyMinutes <= 1440;
+    }
+
+    // Course validation
+    function validCourse() {
+      let data = request.resource.data;
+
+      return data.keys().hasAll([
+          'name',
+          'color',
+          'term'
+        ])
+        && data.keys().hasOnly([
+          'name',
+          'color',
+          'term'
+        ])
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 200
+        && data.color is string
+        && data.color.matches('^#[0-9A-Fa-f]{6}$')
+        && data.term is string
+        && data.term.size() > 0
+        && data.term.size() <= 100;
+    }
+
+    // Study task validation
+    function validTask() {
+      let data = request.resource.data;
+
+      return data.keys().hasAll([
+          'title',
+          'courseId',
+          'dueAt',
+          'estimatedMinutes',
+          'difficulty',
+          'importance',
+          'status',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'title',
+          'courseId',
+          'dueAt',
+          'estimatedMinutes',
+          'difficulty',
+          'importance',
+          'status',
+          'createdAt'
+        ])
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 200
+        && data.courseId is string
+        && data.courseId.size() > 0
+        && data.courseId.size() <= 200
+        && data.dueAt is timestamp
+        && data.estimatedMinutes is int
+        && data.estimatedMinutes >= 1
+        && data.estimatedMinutes <= 1440
+        && data.difficulty is string
+        && data.difficulty.lower() in [
+          'easy',
+          'medium',
+          'hard'
+        ]
+        && data.importance is int
+        && data.importance >= 1
+        && data.importance <= 5
+        && data.status in [
+          'pending',
+          'completed'
+        ]
+        && data.createdAt is timestamp;
+    }
+
+    // Study plan validation
+    function validStudyPlan() {
+      let data = request.resource.data;
+
+      return data.keys().hasAll([
+          'date',
+          'availableMinutes',
+          'taskIds',
+          'scheduledBlocks',
+          'generatedAt',
+          'method'
+        ])
+        && data.keys().hasOnly([
+          'date',
+          'availableMinutes',
+          'taskIds',
+          'scheduledBlocks',
+          'generatedAt',
+          'method'
+        ])
+        && data.date is timestamp
+        && data.availableMinutes is int
+        && data.availableMinutes >= 0
+        && data.availableMinutes <= 1440
+        && data.taskIds is list
+        && data.scheduledBlocks is list
+        && data.taskIds.size() <= 1440
+        && data.taskIds.size() <= data.availableMinutes
+        && data.taskIds.size() ==
+           data.scheduledBlocks.size()
+        && data.taskIds.toSet().size() ==
+           data.taskIds.size()
+        && data.generatedAt is timestamp
+        && data.generatedAt == request.time
+        && data.method in [
+          'baseline',
+          'adaptive'
+        ];
+    }
+
+    // Study feedback validation
+    function validFeedback() {
+      let data = request.resource.data;
+
+      return data.keys().hasAll([
+          'taskId',
+          'courseId',
+          'recommendationAccepted',
+          'estimatedMinutes',
+          'actualMinutes',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'taskId',
+          'courseId',
+          'recommendationAccepted',
+          'estimatedMinutes',
+          'actualMinutes',
+          'createdAt'
+        ])
+        && data.taskId is string
+        && data.taskId.size() > 0
+        && data.taskId.size() <= 200
+        && data.courseId is string
+        && data.courseId.size() > 0
+        && data.courseId.size() <= 200
+        && data.recommendationAccepted is bool
+        && data.estimatedMinutes is int
+        && data.estimatedMinutes >= 1
+        && data.estimatedMinutes <= 1440
+        && data.actualMinutes is int
+        && data.actualMinutes >= 1
+        && data.actualMinutes <= 1440
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    // User-specific access rules
+    match /users/{uid} {
+
+      allow read: if isOwner(uid);
+
+      allow create: if isOwner(uid)
+        && validProfile(uid);
+
+      allow update: if isOwner(uid)
+        && validProfile(uid)
+        && request.resource.data.role ==
+           resource.data.role
+        && request.resource.data.uid ==
+           resource.data.uid
+        && request.resource.data.createdAt ==
+           resource.data.createdAt;
+
+      allow delete: if false;
+
+      // Cloud Function-generated statistics
+      // Users can read their own statistics.
+      // Only trusted server-side code can modify them.
+      match /statistics/{statId} {
+
+        allow read: if isOwner(uid);
+
+        allow create, update, delete: if false;
+      }
+
+      // Course collection
+      match /courses/{courseId} {
+
+        allow read: if isOwner(uid);
+
+        allow create, update: if isOwner(uid)
+          && validCourse();
+
+        allow delete: if false;
+      }
+
+      // Task collection
+      match /tasks/{taskId} {
+
+        allow read: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && validTask()
+          && request.resource.data.createdAt ==
+             request.time;
+
+        allow update: if isOwner(uid)
+          && validTask()
+          && request.resource.data.createdAt ==
+             resource.data.createdAt;
+
+        allow delete: if isOwner(uid);
+      }
+
+      // Study plan collection
+      match /studyPlans/{planId} {
+
+        allow read: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && validStudyPlan();
+
+        allow update: if false;
+
+        allow delete: if isOwner(uid);
+      }
+
+      // Study feedback collection
+      match /feedback/{feedbackId} {
+
+        allow read: if isOwner(uid);
+
+        allow create, update: if isOwner(uid)
+          && validFeedback()
+          && request.resource.data.taskId ==
+             feedbackId
+          && exists(
+            /databases/$(database)/documents/users/$(uid)/tasks/$(feedbackId)
+          )
+          && request.resource.data.courseId == get(
+            /databases/$(database)/documents/users/$(uid)/tasks/$(feedbackId)
+          ).data.courseId
+          && request.resource.data.estimatedMinutes == get(
+            /databases/$(database)/documents/users/$(uid)/tasks/$(feedbackId)
+          ).data.estimatedMinutes;
+
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // Deny all unspecified access
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
