@@ -11,6 +11,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import 'services/auth_service.dart';
 import 'services/user_service.dart';
+import 'services/study_scheduler.dart';
+import 'services/adaptive_scheduler.dart';
+import 'models/study_plan.dart';
+import 'repositories/study_plan_repository.dart';
 
 import 'package:google_sign_in/google_sign_in.dart';
 
@@ -1194,286 +1198,318 @@ class _TaskDialogState extends State<_TaskDialog> {
   );
 }
 
-class PlannerPage extends StatefulWidget {
+class PlannerPage extends StatelessWidget {
   final PlannerData data;
-
   const PlannerPage({super.key, required this.data});
-
   @override
-  State<PlannerPage> createState() => _PlannerPageState();
+  Widget build(BuildContext context) =>
+      _SchedulePage(data: data, planner: true);
 }
 
-class _PlannerPageState extends State<PlannerPage> {
-  DateTime selected = DateTime.now();
-  int available = 180;
-
+class RecommendationsPage extends StatelessWidget {
+  final PlannerData data;
+  const RecommendationsPage({super.key, required this.data});
   @override
-  Widget build(BuildContext context) {
-    final pending = widget.data.tasks.where((t) => !t.done).toList()
-      ..sort((a, b) => a.due.compareTo(b.due));
+  Widget build(BuildContext context) =>
+      _SchedulePage(data: data, planner: false);
+}
 
-    final chosen = pending.take(available ~/ 30).toList();
+class _SchedulePage extends StatefulWidget {
+  final PlannerData data;
+  final bool planner;
+  const _SchedulePage({required this.data, required this.planner});
+  @override
+  State<_SchedulePage> createState() => _SchedulePageState();
+}
 
-    return Column(
-      children: [
-        const PageTitle(
-          'Study Planner',
-          'Plan focused sessions around your availability.',
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Row(
-            children: [
-              const Text('Study time available:'),
-              const Spacer(),
-              DropdownButton<int>(
-                value: available,
-                items: [60, 90, 120, 180, 240, 300]
-                    .map(
-                      (v) => DropdownMenuItem(value: v, child: Text('$v min')),
-                    )
-                    .toList(),
-                onChanged: (v) {
-                  setState(() => available = v ?? 180);
-                },
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: CalendarDatePicker(
-            initialDate: selected,
-            firstDate: DateTime.now().subtract(const Duration(days: 30)),
-            lastDate: DateTime.now().add(const Duration(days: 90)),
-            onDateChanged: (d) {
-              setState(() => selected = d);
-            },
-          ),
-        ),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(20, 8, 20, 8),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'Suggested study blocks',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-            ),
-          ),
-        ),
-        Expanded(
-          child: chosen.isEmpty
-              ? const Center(child: Text('No pending tasks to schedule.'))
-              : ListView.builder(
-                  itemCount: chosen.length,
-                  itemBuilder: (c, i) {
-                    final t = chosen[i];
+class _SchedulePageState extends State<_SchedulePage> {
+  int available = 180;
+  DateTime selected = DateTime.now();
+  bool generated = false;
+  bool useBaseline = false;
+  bool saving = false;
+  final baseline = StudyScheduler();
+  final adaptive = AdaptiveScheduler();
+  late final StudyPlanRepository repository = StudyPlanRepository();
+  late final Stream<List<StudyPlan>> history = repository.watchPlans(
+    widget.data.uid!,
+  );
 
-                    return Card(
-                      margin: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 5,
-                      ),
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: lavender,
-                          child: Text('${i + 1}'),
-                        ),
-                        title: Text(t.title),
-                        subtitle: Text(
-                          '${widget.data.courseName(t.course)} • ${t.minutes} min suggested',
-                        ),
-                        trailing: IconButton(
-                          icon: const Icon(
-                            Icons.check_circle_outline,
-                            color: purple,
-                          ),
-                          onPressed: () => widget.data.toggle(t),
-                          tooltip: 'Mark complete',
-                        ),
-                      ),
-                    );
-                  },
-                ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(14),
-          child: Text(
-            'Demo schedule for ${selected.month}/${selected.day}. '
-            'Blocks are suggestions and can be adjusted.',
-            style: const TextStyle(color: Colors.black54, fontSize: 12),
-          ),
-        ),
-      ],
+  StudySchedule schedule() {
+    final tasks = widget.data.tasks.map(widget.data._record).toList();
+    if (useBaseline) {
+      return baseline.generateBaseline(
+        tasks: tasks,
+        availableMinutes: available,
+        now: selected,
+      );
+    }
+    return adaptive.reschedule(
+      updatedTasks: tasks,
+      remainingAvailableMinutes: available,
+      now: selected,
     );
   }
-}
 
-class RecommendationsPage extends StatefulWidget {
-  final PlannerData data;
-
-  const RecommendationsPage({super.key, required this.data});
-
-  @override
-  State<RecommendationsPage> createState() => _RecommendationsPageState();
-}
-
-class _RecommendationsPageState extends State<RecommendationsPage> {
-  int available = 180;
-  bool generated = false;
-  List<StudyTask> ranked = [];
-
-  int score(StudyTask t) {
-    final days = t.due.difference(DateTime.now()).inDays;
-
-    final urgency = days < 0
-        ? 10
-        : days == 0
-        ? 9
-        : days == 1
-        ? 8
-        : days <= 3
-        ? 6
-        : 3;
-
-    final effort = t.difficulty == 'Hard'
-        ? 3
-        : t.difficulty == 'Medium'
-        ? 2
-        : 1;
-
-    return urgency + t.importance * 2 + effort;
+  Future<void> save(StudySchedule result) async {
+    if (saving || widget.data.uid == null) return;
+    setState(() => saving = true);
+    try {
+      await repository.savePlan(
+        widget.data.uid!,
+        StudyPlan.fromSchedule(schedule: result, date: selected),
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Study plan saved.')));
+      }
+    } catch (e) {
+      debugPrint('Study plan save failed: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Unable to save plan. Please try again.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
   }
 
-  void generate() {
-    ranked = widget.data.tasks.where((t) => !t.done).toList()
-      ..sort((a, b) => score(b).compareTo(score(a)));
-
-    setState(() => generated = true);
+  Future<void> pickDate() async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final date = await showDatePicker(
+      context: context,
+      initialDate: selected,
+      firstDate: today.subtract(const Duration(days: 30)),
+      lastDate: today.add(const Duration(days: 90)),
+    );
+    if (mounted && date != null) setState(() => selected = date);
   }
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        const PageTitle(
-          'AI Recommendations',
-          'Understand what to study first and why.',
-        ),
-        Card(
-          margin: const EdgeInsets.symmetric(horizontal: 16),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('How much time can you study today?'),
-                DropdownButton<int>(
-                  value: available,
-                  isExpanded: true,
-                  items: [30, 60, 90, 120, 180, 240, 300]
-                      .map(
-                        (v) => DropdownMenuItem(
-                          value: v,
-                          child: Text('$v minutes'),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (v) {
-                    setState(() => available = v ?? 180);
-                  },
-                ),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: generate,
-                    icon: const Icon(Icons.auto_awesome),
-                    label: const Text('Generate Study Plan'),
-                  ),
-                ),
-              ],
+    return AnimatedBuilder(
+      animation: widget.data,
+      builder: (context, _) {
+        final result =
+            generated && !widget.data.loading && widget.data.error == null
+            ? schedule()
+            : null;
+        return ListView(
+          padding: const EdgeInsets.only(bottom: 20),
+          children: [
+            PageTitle(
+              widget.planner ? 'Study Planner' : 'AI Recommendations',
+              widget.planner
+                  ? 'Plan focused sessions around your availability.'
+                  : 'Understand what to study first and why.',
             ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-          child: Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Recommended priorities',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-              ),
-              TextButton(
-                onPressed: generate,
-                child: const Text('Use baseline'),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: !generated
-              ? const Center(
-                  child: Text(
-                    'Choose your available time and generate a plan.',
-                  ),
-                )
-              : ranked.isEmpty
-              ? const Center(child: Text('No pending tasks. Great work!'))
-              : ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  itemCount: ranked.length,
-                  itemBuilder: (c, i) {
-                    final t = ranked[i];
-                    final days = t.due.difference(DateTime.now()).inDays;
-
-                    final reason = days < 0
-                        ? 'This task is overdue.'
-                        : days <= 1
-                        ? 'The deadline is approaching.'
-                        : t.importance == 3
-                        ? 'It has high importance.'
-                        : 'It is a pending task with time to prepare.';
-
-                    final allotted = t.minutes > available
-                        ? available
-                        : t.minutes;
-
-                    return Card(
-                      child: ListTile(
-                        isThreeLine: true,
-                        leading: CircleAvatar(
-                          backgroundColor: lavender,
-                          child: Text('${i + 1}'),
-                        ),
-                        title: Text(t.title),
-                        subtitle: Text(
-                          '$reason\n'
-                          'Suggested focus: $allotted minutes • ${widget.data.courseName(t.course)}',
-                        ),
-                        trailing: IconButton(
-                          icon: const Icon(
-                            Icons.check_circle_outline,
-                            color: purple,
-                          ),
-                          onPressed: () => widget.data.toggle(t),
+            Card(
+              margin: const EdgeInsets.symmetric(horizontal: 16),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text('Available study time'),
+                    DropdownButton<int>(
+                      value: available,
+                      isExpanded: true,
+                      items: [0, 30, 60, 90, 120, 180, 240, 300]
+                          .map(
+                            (v) => DropdownMenuItem(
+                              value: v,
+                              child: Text('$v minutes'),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: saving
+                          ? null
+                          : (v) => setState(() => available = v ?? 180),
+                    ),
+                    if (widget.planner)
+                      TextButton.icon(
+                        onPressed: saving ? null : pickDate,
+                        icon: const Icon(Icons.calendar_month),
+                        label: Text(
+                          MaterialLocalizations.of(context)
+                              .formatMediumDate(selected),
                         ),
                       ),
-                    );
-                  },
+                    FilledButton.icon(
+                      onPressed:
+                          saving ||
+                              widget.data.loading ||
+                              widget.data.error != null
+                          ? null
+                          : () => setState(() {
+                              generated = true;
+                              useBaseline = false;
+                            }),
+                      icon: const Icon(Icons.auto_awesome),
+                      label: const Text('Generate Study Plan'),
+                    ),
+                    OutlinedButton(
+                      onPressed:
+                          saving ||
+                              widget.data.loading ||
+                              widget.data.error != null
+                          ? null
+                          : () => setState(() {
+                              generated = true;
+                              useBaseline = true;
+                            }),
+                      child: const Text('Use baseline'),
+                    ),
+                  ],
                 ),
-        ),
-        const Padding(
-          padding: EdgeInsets.all(14),
-          child: Text(
-            'Demo recommendation engine: ranks tasks using deadline, '
-            'importance and difficulty. Greena can replace this with '
-            'the project AI service.',
-            style: TextStyle(fontSize: 12, color: Colors.black54),
-          ),
-        ),
-      ],
+              ),
+            ),
+            if (result == null)
+              const Padding(
+                padding: EdgeInsets.all(20),
+                child: Text('Choose your available time and generate a plan.'),
+              ),
+            if (result != null) ...[
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${result.method == 'adaptive' ? 'Adaptive' : 'Baseline'} study plan',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      '${result.scheduledMinutes} / ${result.availableMinutes} minutes scheduled',
+                    ),
+                    Text('${result.remainingMinutes} minutes remaining'),
+                    LinearProgressIndicator(
+                      value: result.availableMinutes == 0
+                          ? 0.0
+                          : result.scheduledMinutes / result.availableMinutes,
+                      color: purple,
+                      backgroundColor: lavender,
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Suggestions refresh when tasks or available time change. Availability is the remaining study budget; adjust it after studying.',
+                    ),
+                  ],
+                ),
+              ),
+              if (result.blocks.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('No study blocks to schedule.'),
+                ),
+              ...result.blocks.asMap().entries.map((entry) {
+                final block = entry.value;
+                final task = widget.data.tasks.firstWhere(
+                  (t) => t.id == block.taskId,
+                );
+                return Card(
+                  margin: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 5,
+                  ),
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: lavender,
+                      child: Text('${entry.key + 1}'),
+                    ),
+                    title: Text(block.title),
+                    subtitle: Text(
+                      '${widget.data.courseName(task.course)} • ${block.minutes} min\n${block.reason}',
+                    ),
+                    trailing: IconButton(
+                      tooltip: 'Mark entire task complete',
+                      icon: const Icon(
+                        Icons.check_circle_outline,
+                        color: purple,
+                      ),
+                      onPressed: saving ? null : () => widget.data.toggle(task),
+                    ),
+                  ),
+                );
+              }),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: FilledButton.icon(
+                  onPressed: saving || widget.data.uid == null
+                      ? null
+                      : () => save(result),
+                  icon: const Icon(Icons.save_outlined),
+                  label: Text(saving ? 'Saving...' : 'Save Study Plan'),
+                ),
+              ),
+            ],
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                'Saved study plans',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+            ),
+            if (widget.data.uid != null)
+              StreamBuilder<List<StudyPlan>>(
+                stream: history,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text('Unable to load saved plans.'),
+                    );
+                  }
+                  if (!snapshot.hasData) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  final plans = snapshot.data!;
+                  if (plans.isEmpty) {
+                    return const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text('No saved plans yet.'),
+                    );
+                  }
+                  return Column(
+                    children: plans
+                        .map(
+                          (plan) => Card(
+                            margin: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 5,
+                            ),
+                            child: ExpansionTile(
+                              title: Text(
+                                '${plan.method} • ${MaterialLocalizations.of(context).formatMediumDate(plan.date)}',
+                              ),
+                              subtitle: Text(
+                                '${plan.scheduledMinutes}/${plan.availableMinutes} min',
+                              ),
+                              children: plan.scheduledBlocks
+                                  .map(
+                                    (block) => ListTile(
+                                      title: Text(block.title),
+                                      subtitle: Text(block.reason),
+                                      trailing: Text('${block.minutes} min'),
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                  );
+                },
+              ),
+          ],
+        );
+      },
     );
   }
 }
