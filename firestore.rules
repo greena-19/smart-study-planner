@@ -9,10 +9,11 @@ service cloud.firestore {
     }
 
     function isOwner(uid) {
-      return isSignedIn() &&
-        request.auth.uid == uid;
+      return isSignedIn()
+        && request.auth.uid == uid;
     }
 
+    // User profile validation
     function validProfile(uid) {
       let data = request.resource.data;
 
@@ -27,14 +28,19 @@ service cloud.firestore {
         && data.preferences.dailyStudyMinutes <= 1440;
     }
 
+    // Course validation
     function validCourse() {
       let data = request.resource.data;
 
       return data.keys().hasAll([
-          'name', 'color', 'term'
+          'name',
+          'color',
+          'term'
         ])
         && data.keys().hasOnly([
-          'name', 'color', 'term'
+          'name',
+          'color',
+          'term'
         ])
         && data.name is string
         && data.name.size() > 0
@@ -46,6 +52,7 @@ service cloud.firestore {
         && data.term.size() <= 100;
     }
 
+    // Study task validation
     function validTask() {
       let data = request.resource.data;
 
@@ -81,15 +88,21 @@ service cloud.firestore {
         && data.estimatedMinutes <= 1440
         && data.difficulty is string
         && data.difficulty.lower() in [
-          'easy', 'medium', 'hard'
+          'easy',
+          'medium',
+          'hard'
         ]
         && data.importance is int
         && data.importance >= 1
         && data.importance <= 5
-        && data.status in ['pending', 'completed']
+        && data.status in [
+          'pending',
+          'completed'
+        ]
         && data.createdAt is timestamp;
     }
 
+    // Study plan validation
     function validStudyPlan() {
       let data = request.resource.data;
 
@@ -123,9 +136,50 @@ service cloud.firestore {
            data.taskIds.size()
         && data.generatedAt is timestamp
         && data.generatedAt == request.time
-        && data.method in ['baseline', 'adaptive'];
+        && data.method in [
+          'baseline',
+          'adaptive'
+        ];
     }
 
+    // Study feedback validation
+    function validFeedback() {
+      let data = request.resource.data;
+
+      return data.keys().hasAll([
+          'taskId',
+          'courseId',
+          'recommendationAccepted',
+          'estimatedMinutes',
+          'actualMinutes',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'taskId',
+          'courseId',
+          'recommendationAccepted',
+          'estimatedMinutes',
+          'actualMinutes',
+          'createdAt'
+        ])
+        && data.taskId is string
+        && data.taskId.size() > 0
+        && data.taskId.size() <= 200
+        && data.courseId is string
+        && data.courseId.size() > 0
+        && data.courseId.size() <= 200
+        && data.recommendationAccepted is bool
+        && data.estimatedMinutes is int
+        && data.estimatedMinutes >= 1
+        && data.estimatedMinutes <= 1440
+        && data.actualMinutes is int
+        && data.actualMinutes >= 1
+        && data.actualMinutes <= 1440
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    // User-specific access rules
     match /users/{uid} {
 
       allow read: if isOwner(uid);
@@ -144,6 +198,7 @@ service cloud.firestore {
 
       allow delete: if false;
 
+      // Course collection
       match /courses/{courseId} {
 
         allow read: if isOwner(uid);
@@ -154,6 +209,7 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Task collection
       match /tasks/{taskId} {
 
         allow read: if isOwner(uid);
@@ -171,6 +227,7 @@ service cloud.firestore {
         allow delete: if isOwner(uid);
       }
 
+      // Study plan collection
       match /studyPlans/{planId} {
 
         allow read: if isOwner(uid);
@@ -182,8 +239,31 @@ service cloud.firestore {
 
         allow delete: if isOwner(uid);
       }
+
+      // Study feedback collection
+      match /feedback/{feedbackId} {
+
+        allow read: if isOwner(uid);
+
+        allow create, update: if isOwner(uid)
+          && validFeedback()
+          && request.resource.data.taskId ==
+             feedbackId
+          && exists(
+            /databases/$(database)/documents/users/$(uid)/tasks/$(feedbackId)
+          )
+          && request.resource.data.courseId == get(
+            /databases/$(database)/documents/users/$(uid)/tasks/$(feedbackId)
+          ).data.courseId
+          && request.resource.data.estimatedMinutes == get(
+            /databases/$(database)/documents/users/$(uid)/tasks/$(feedbackId)
+          ).data.estimatedMinutes;
+
+        allow delete: if isOwner(uid);
+      }
     }
 
+    // Deny all unspecified access
     match /{document=**} {
       allow read, write: if false;
     }
