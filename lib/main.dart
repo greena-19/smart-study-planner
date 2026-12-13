@@ -91,7 +91,9 @@ class SmartStudyPlannerApp extends StatefulWidget {
 }
 
 class _SmartStudyPlannerAppState extends State<SmartStudyPlannerApp> {
-  final data = PlannerData();
+  late final Stream<User?>? session = Firebase.apps.isEmpty
+      ? null
+      : AuthService().authStateChanges;
 
   @override
   Widget build(BuildContext context) {
@@ -114,9 +116,54 @@ class _SmartStudyPlannerAppState extends State<SmartStudyPlannerApp> {
           ),
         ),
       ),
-      home: LoginPage(data: data),
+      home: session == null
+          ? LoginPage(data: PlannerData())
+          : StreamBuilder<User?>(
+              stream: session,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return const Scaffold(
+                    body: Center(
+                      child: Text(
+                        'Unable to restore session. Restart the app.',
+                      ),
+                    ),
+                  );
+                }
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Scaffold(
+                    body: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                final user = snapshot.data;
+                if (user == null) return LoginPage(data: PlannerData());
+                return _SignedInSession(key: ValueKey(user.uid), user: user);
+              },
+            ),
     );
   }
+}
+
+class _SignedInSession extends StatefulWidget {
+  const _SignedInSession({super.key, required this.user});
+  final User user;
+
+  @override
+  State<_SignedInSession> createState() => _SignedInSessionState();
+}
+
+class _SignedInSessionState extends State<_SignedInSession> {
+  final data = PlannerData();
+
+  @override
+  void dispose() {
+    data.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      AppShell(data: data, email: widget.user.email ?? '');
 }
 
 class LoginPage extends StatefulWidget {
@@ -142,18 +189,7 @@ class _LoginPageState extends State<LoginPage> {
     }
     setState(() => loading = true);
     try {
-      final credential = await AuthService().signIn(
-        email: email.text,
-        password: password.text,
-      );
-      if (!mounted) return;
-      final signedInEmail = credential.user?.email ?? email.text.trim();
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => AppShell(data: widget.data, email: signedInEmail),
-        ),
-      );
+      await AuthService().signIn(email: email.text, password: password.text);
     } on FirebaseAuthException catch (e) {
       if (mounted) showError(AuthService.errorMessage(e));
     } catch (_) {
@@ -326,12 +362,9 @@ class _SignupPageState extends State<SignupPage> {
         email: email.text,
         password: password.text,
       );
-      await auth.signOut();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Account created successfully. Please sign in.'),
-        ),
+        const SnackBar(content: Text('Account created successfully.')),
       );
       Navigator.pop(context);
     } on FirebaseAuthException catch (e) {
@@ -1182,6 +1215,23 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage> {
   bool notifications = true;
   bool reminders = true;
+  bool signingOut = false;
+
+  Future<void> logout() async {
+    if (signingOut) return;
+    setState(() => signingOut = true);
+    try {
+      await AuthService().signOut();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Sign out failed. Please try again.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => signingOut = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1225,6 +1275,12 @@ class _ProfilePageState extends State<ProfilePage> {
           onChanged: (v) {
             setState(() => reminders = v);
           },
+        ),
+        ListTile(
+          leading: const Icon(Icons.logout, color: purple),
+          title: Text(signingOut ? 'Signing out...' : 'Sign Out'),
+          enabled: !signingOut,
+          onTap: signingOut ? null : logout,
         ),
         const ListTile(
           leading: Icon(Icons.info_outline, color: purple),
